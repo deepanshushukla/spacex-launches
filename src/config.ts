@@ -9,4 +9,7 @@ export const API_BASE_URL: string = baseUrl
 // SPEC amendment A1: one API request returns 30 launches (the UI shows them 3 at a time).
 export const API_BATCH_SIZE = 30
 
+// Launches revealed per "Load more" (one UI page).
+export const PAGE_SIZE = 3
+
 export const MANUFACTURER = 'SpaceX'

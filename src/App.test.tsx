@@ -1,12 +1,42 @@
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { act, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, type Mock } from 'vitest'
+import { createDeferred } from '../test/deferred'
+import { fixtureApi, requestUrl } from '../test/fixtureApi'
 import { fixtures } from '../test/fixtures'
 import { jsonResponse, stubFetch } from '../test/mockFetch'
 import App from './App'
 
+type FetchMock = Mock<typeof fetch>
+
+function stubApi(): FetchMock {
+  const fetchMock = stubFetch()
+  fetchMock.mockImplementation(async (input) => fixtureApi(new URL(requestUrl(input))))
+  return fetchMock
+}
+
+function launchRequests(fetchMock: FetchMock): URL[] {
+  return fetchMock.mock.calls
+    .map(([input]) => new URL(requestUrl(input)))
+    .filter((url) => url.pathname.endsWith('/launches/'))
+}
+
+function shownMissions(): string[] {
+  const list = screen.getByRole('list', { name: 'Launches' })
+  return within(list)
+    .getAllByRole('listitem')
+    .map((item) => item.textContent ?? '')
+}
+
+async function renderAppWithRockets() {
+  render(<App />)
+  await screen.findByRole('option', { name: 'Falcon Heavy' })
+  await screen.findByRole('list', { name: 'Launches' })
+}
+
 describe('App', () => {
   it('renders the page heading', () => {
-    stubFetch().mockResolvedValue(jsonResponse(fixtures.launcherConfigurations))
+    stubApi()
     render(<App />)
 
     expect(
@@ -15,20 +45,89 @@ describe('App', () => {
   })
 
   it('fills the rocket dropdown from the launcher configurations API', async () => {
-    stubFetch().mockResolvedValue(jsonResponse(fixtures.launcherConfigurations))
+    stubApi()
     render(<App />)
 
-    expect(screen.getByRole('status')).toHaveTextContent('Loading rockets')
+    expect(screen.getByText('Loading rockets…')).toBeInTheDocument()
     expect(await screen.findByRole('option', { name: 'Falcon Heavy' })).toBeInTheDocument()
     expect(screen.getAllByRole('option')).toHaveLength(7) // All Rockets + 6 names
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.queryByText('Loading rockets…')).not.toBeInTheDocument()
   })
 
   it('keeps All Rockets usable and explains when the rocket list fails to load', async () => {
-    stubFetch().mockResolvedValue(jsonResponse({ detail: 'Throttled' }, 429))
+    const fetchMock = stubApi()
+    fetchMock.mockImplementation(async (input) => {
+      const url = new URL(requestUrl(input))
+      return url.pathname.endsWith('/launcher_configurations/')
+        ? jsonResponse({ detail: 'Throttled' }, 429)
+        : fixtureApi(url)
+    })
     render(<App />)
 
-    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load the rocket list")
+    expect(await screen.findByText("Couldn't load the rocket list. You can still browse all rockets.")).toHaveRole(
+      'alert',
+    )
     expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['All Rockets'])
+    await screen.findByRole('list', { name: 'Launches' })
+  })
+})
+
+describe('App rocket filtering', () => {
+  it('selecting a rocket resets to page 1 and fetches that rocket', async () => {
+    const user = userEvent.setup()
+    const fetchMock = stubApi()
+    await renderAppWithRockets()
+    await user.click(screen.getByRole('button', { name: 'Load more' }))
+    expect(shownMissions()).toHaveLength(6)
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Rocket' }), 'Falcon Heavy')
+    await screen.findByText('ViaSat-3 F3 (ViaSat-3 Asia-Pacific)')
+
+    expect(shownMissions()).toEqual([
+      'ViaSat-3 F3 (ViaSat-3 Asia-Pacific)',
+      'Nancy Grace Roman Space Telescope',
+      'NROL-97',
+    ])
+    const last = launchRequests(fetchMock).at(-1)
+    expect(last?.searchParams.get('rocket__configuration__name')).toBe('Falcon Heavy')
+    expect(last?.searchParams.has('offset')).toBe(false)
+  })
+
+  it('switching back to All Rockets shows its cached first page immediately, then refreshes', async () => {
+    const user = userEvent.setup()
+    const fetchMock = stubApi()
+    await renderAppWithRockets()
+    const select = screen.getByRole('combobox', { name: 'Rocket' })
+    await user.selectOptions(select, 'Starship')
+    await screen.findByText('Flight 12')
+    const requestsBefore = launchRequests(fetchMock).length
+
+    await user.selectOptions(select, 'All Rockets')
+
+    // No loading state: the cached rows are on screen straight away.
+    expect(screen.queryByText('Loading launches…')).not.toBeInTheDocument()
+    expect(shownMissions()).toEqual(['NROL-77', 'Starlink Group 15-11', 'Starlink Group 6-90'])
+    expect(launchRequests(fetchMock)).toHaveLength(requestsBefore + 1)
+  })
+
+  it('a slow response for the previous rocket never replaces the new rocket’s launches', async () => {
+    const user = userEvent.setup()
+    const slowAll = createDeferred<Response>()
+    const fetchMock = stubApi()
+    fetchMock.mockImplementation(async (input) => {
+      const url = new URL(requestUrl(input))
+      const isAllRocketsBatch1 =
+        url.pathname.endsWith('/launches/') && !url.searchParams.has('rocket__configuration__name')
+      return isAllRocketsBatch1 ? slowAll.promise : fixtureApi(url)
+    })
+    render(<App />)
+    await screen.findByRole('option', { name: 'Starship' })
+
+    // All Rockets is still loading when the user picks Starship.
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Rocket' }), 'Starship')
+    await screen.findByText('Flight 12')
+    await act(async () => slowAll.resolve(jsonResponse(fixtures.spacexP1)))
+
+    expect(shownMissions()).toEqual(['Flight 12', 'Flight 13', 'Starlink Group 31-1 (Starship Flight 14)'])
   })
 })
