@@ -7,6 +7,7 @@ import { fixtureApi, requestUrl } from '../../test/fixtureApi'
 import { fixtures, SPACEX_P1_NEXT } from '../../test/fixtures'
 import { shownMissions, waitForLaunches } from '../../test/launchQueries'
 import { setViewportWidth } from '../../test/matchMedia'
+import { activeObservers, scrollSentinelIntoView } from '../../test/intersectionObserver'
 import { jsonResponse, stubFetch } from '../../test/mockFetch'
 import { LaunchList } from './LaunchList'
 
@@ -78,7 +79,8 @@ describe('LaunchList pagination', () => {
     render(<LaunchList rocket={null} />)
     await waitForLaunches()
 
-    await clickLoadMore(user, 10)
+    await clickLoadMore(user, 9) // pages 2–10
+    scrollSentinelIntoView() // page 11
     await screen.findByText('Starlink Group 17-26') // first launch of batch 2
 
     const requests = launchRequests(fetchMock)
@@ -105,33 +107,6 @@ describe('LaunchList pagination', () => {
     expect(launchRequests(fetchMock)).toHaveLength(1)
   })
 
-  it('ignores Load more clicks while the next batch is loading', async () => {
-    const user = userEvent.setup()
-    const batch2 = createDeferred<Response>()
-    const fetchMock = stubApi()
-    fetchMock.mockImplementation(async (input) => {
-      const url = new URL(requestUrl(input))
-      return url.searchParams.get('offset') === '30' ? batch2.promise : fixtureApi(url)
-    })
-    render(<LaunchList rocket={null} />)
-    await waitForLaunches()
-
-    await clickLoadMore(user, 10)
-    const button = screen.getByRole('button', { name: 'Load more' })
-    expect(button).toHaveAttribute('aria-disabled', 'true')
-    expect(screen.getByRole('status')).toHaveTextContent('Loading more launches')
-    await user.click(button)
-    await user.click(button)
-
-    expect(launchRequests(fetchMock)).toHaveLength(2)
-    expect(shownMissions()).toHaveLength(30)
-
-    await act(async () => batch2.resolve(jsonResponse(fixtures.spacexP2)))
-
-    expect(shownMissions()).toHaveLength(33)
-    expect(button).toHaveAttribute('aria-disabled', 'false')
-  })
-
   it('shows a launch only once when it appears in two batches', async () => {
     const user = userEvent.setup()
     const p1 = fixtures.spacexP1 as { results: unknown[] }
@@ -146,7 +121,8 @@ describe('LaunchList pagination', () => {
     render(<LaunchList rocket={null} />)
     await waitForLaunches()
 
-    await clickLoadMore(user, 10)
+    await clickLoadMore(user, 9) // pages 2–10
+    scrollSentinelIntoView() // page 11
     await screen.findByText('Starlink Group 6-108') // second launch of batch 2
 
     const missions = shownMissions()
@@ -192,7 +168,8 @@ describe('LaunchList pagination', () => {
     render(<LaunchList rocket={null} />)
     await waitForLaunches()
 
-    await clickLoadMore(user, 10)
+    await clickLoadMore(user, 9) // pages 2–10
+    scrollSentinelIntoView() // page 11
 
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load more launches")
     expect(shownMissions()).toHaveLength(30)
@@ -321,5 +298,138 @@ describe('LaunchList states and layout', () => {
     expect(shownMissions()).toHaveLength(6)
     await user.keyboard(' ')
     expect(shownMissions()).toHaveLength(9)
+  })
+})
+
+describe('LaunchList infinite scrolling', () => {
+  async function renderAtPage10(fetchMock = stubApi()) {
+    const user = userEvent.setup()
+    render(<LaunchList rocket={null} />)
+    await waitForLaunches()
+    await clickLoadMore(user, 9)
+    return { fetchMock, user }
+  }
+
+  it('replaces Load more with infinite scrolling once page 10 is shown', async () => {
+    await renderAtPage10()
+
+    expect(shownMissions()).toHaveLength(30)
+    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument()
+    expect(activeObservers()).toHaveLength(1)
+  })
+
+  it('does not observe anything during pages 1–9 (Load more is used there)', async () => {
+    const user = userEvent.setup()
+    stubApi()
+    render(<LaunchList rocket={null} />)
+    await waitForLaunches()
+
+    for (let page = 1; page < 10; page++) {
+      expect(activeObservers()).toHaveLength(0)
+      await clickLoadMore(user, 1)
+    }
+    expect(activeObservers()).toHaveLength(1)
+  })
+
+  it('page 11 loads when the sentinel scrolls into view, with exactly one request', async () => {
+    const { fetchMock } = await renderAtPage10()
+
+    scrollSentinelIntoView()
+    await screen.findByText('Starlink Group 17-26')
+
+    expect(shownMissions()).toHaveLength(33)
+    expect(launchRequests(fetchMock)).toEqual([expect.any(String), SPACEX_P1_NEXT])
+  })
+
+  it('pages 12–20 come from batch 2 in memory: no further requests', async () => {
+    const { fetchMock } = await renderAtPage10()
+    scrollSentinelIntoView()
+    await screen.findByText('Starlink Group 17-26')
+
+    for (let page = 12; page <= 20; page++) scrollSentinelIntoView()
+
+    expect(shownMissions()).toHaveLength(60)
+    expect(launchRequests(fetchMock)).toHaveLength(2)
+  })
+
+  it('stops observing while a batch loads, so repeated scrolling sends no duplicate request', async () => {
+    const batch2 = createDeferred<Response>()
+    const fetchMock = stubApi()
+    fetchMock.mockImplementation(async (input) => {
+      const url = new URL(requestUrl(input))
+      return url.searchParams.get('offset') === '30' ? batch2.promise : fixtureApi(url)
+    })
+    await renderAtPage10(fetchMock)
+
+    scrollSentinelIntoView()
+    expect(screen.getByRole('status')).toHaveTextContent('Loading more launches')
+    expect(activeObservers()).toHaveLength(0)
+    scrollSentinelIntoView()
+    scrollSentinelIntoView()
+
+    expect(launchRequests(fetchMock)).toHaveLength(2)
+
+    await act(async () => batch2.resolve(jsonResponse(fixtures.spacexP2)))
+
+    expect(shownMissions()).toHaveLength(33)
+    expect(activeObservers()).toHaveLength(1) // watching again for page 12
+  })
+
+  it('stops when every launch is shown and next is null', async () => {
+    const p2 = fixtures.spacexP2 as Record<string, unknown>
+    const fetchMock = stubApi()
+    fetchMock.mockImplementation(async (input) => {
+      const url = new URL(requestUrl(input))
+      // Pretend batch 2 is the last one.
+      return url.searchParams.get('offset') === '30' ? jsonResponse({ ...p2, next: null }) : fixtureApi(url)
+    })
+    await renderAtPage10(fetchMock)
+    scrollSentinelIntoView()
+    await screen.findByText('Starlink Group 17-26')
+
+    for (let page = 12; page <= 20; page++) scrollSentinelIntoView()
+
+    expect(shownMissions()).toHaveLength(60)
+    expect(activeObservers()).toHaveLength(0)
+    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument()
+    expect(launchRequests(fetchMock)).toHaveLength(2)
+  })
+
+  it('stops observing after a failed batch and offers Retry instead', async () => {
+    const fetchMock = stubApi()
+    fetchMock.mockImplementation(async (input) => {
+      const url = new URL(requestUrl(input))
+      return url.searchParams.get('offset') === '30' ? jsonResponse({ detail: 'down' }, 503) : fixtureApi(url)
+    })
+    await renderAtPage10(fetchMock)
+
+    scrollSentinelIntoView()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load more launches")
+    expect(activeObservers()).toHaveLength(0)
+    expect(shownMissions()).toHaveLength(30)
+  })
+
+  it('disconnects the observer on unmount', async () => {
+    stubApi()
+    const user = userEvent.setup()
+    const { unmount } = render(<LaunchList rocket={null} />)
+    await waitForLaunches()
+    await clickLoadMore(user, 9)
+    expect(activeObservers()).toHaveLength(1)
+
+    unmount()
+
+    expect(activeObservers()).toHaveLength(0)
+  })
+
+  it('works the same with the mobile card layout', async () => {
+    setViewportWidth(375)
+    const { fetchMock } = await renderAtPage10()
+
+    scrollSentinelIntoView()
+    await screen.findByText('Starlink Group 17-26')
+
+    expect(launchRequests(fetchMock)).toHaveLength(2)
   })
 })

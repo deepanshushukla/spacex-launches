@@ -272,3 +272,8 @@
 .launch-card__facts dd {
   margin: 0;
 }
+
+/* 1px marker after the last row, watched by IntersectionObserver for infinite scrolling. */
+.scroll-sentinel {
+  height: 1px;
+}

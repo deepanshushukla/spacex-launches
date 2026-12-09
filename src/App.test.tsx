@@ -4,6 +4,7 @@ import { describe, expect, it, type Mock } from 'vitest'
 import { createDeferred } from '../test/deferred'
 import { fixtureApi, requestUrl } from '../test/fixtureApi'
 import { fixtures } from '../test/fixtures'
+import { activeObservers, allObservers, scrollSentinelIntoView } from '../test/intersectionObserver'
 import { shownMissions, waitForLaunches } from '../test/launchQueries'
 import { jsonResponse, stubFetch } from '../test/mockFetch'
 import App from './App'
@@ -123,5 +124,28 @@ describe('App rocket filtering', () => {
     await act(async () => slowAll.resolve(jsonResponse(fixtures.spacexP1)))
 
     expect(shownMissions()).toEqual(['Flight 12', 'Flight 13', 'Starlink Group 31-1 (Starship Flight 14)'])
+  })
+})
+
+describe('App infinite scrolling and filters', () => {
+  it('changing the rocket during infinite scrolling returns to Load more and drops the old observer', async () => {
+    const user = userEvent.setup()
+    stubApi()
+    await renderAppWithRockets()
+    for (let page = 2; page <= 10; page++) {
+      await user.click(screen.getByRole('button', { name: 'Load more' }))
+    }
+    scrollSentinelIntoView()
+    await screen.findByText('Starlink Group 17-26') // page 11 is showing
+    const oldObservers = allObservers().filter((observer) => !observer.disconnected)
+    expect(oldObservers).toHaveLength(1)
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Rocket' }), 'Starship')
+    await screen.findByText('Flight 12')
+
+    expect(shownMissions()).toHaveLength(3)
+    expect(screen.getByRole('button', { name: 'Load more' })).toBeInTheDocument()
+    expect(oldObservers[0]?.disconnected).toBe(true)
+    expect(activeObservers()).toHaveLength(0)
   })
 })

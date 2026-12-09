@@ -12,4 +12,7 @@ export const API_BATCH_SIZE = 30
 // Launches revealed per "Load more" (one UI page).
 export const PAGE_SIZE = 3
 
+// Pages 1–10 load with the Load More button; from page 11, infinite scrolling (SPEC §3).
+export const MANUAL_PAGE_LIMIT = 10
+
 export const MANUFACTURER = 'SpaceX'
