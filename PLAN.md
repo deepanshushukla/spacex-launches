@@ -180,7 +180,8 @@ rocket for All; `next` URL used verbatim.
 `fetchSpaceXRocketNames` + `RocketFilter` (data passed as props, no cache yet).
 Tests: follows `next` across config pages; dedupes "Falcon 9"; sorted; options = All Rockets + names; selecting calls
 `onChange(name)`; selecting All calls `onChange(null)`; Tab reaches it; has accessible label. (Arrow-key selection in a
-native `<select>` is browser behaviour jsdom does not implement → covered by the Playwright test in Phase 8.)
+native `<select>` is browser behaviour jsdom does not implement. Phase 8 covers keyboard selection in Playwright
+with type-ahead instead, because arrow keys behave differently per OS: on macOS they open the option popup.)
 
 **Phase 4 — Cache & fetching hook** (`test:` commit with failing tests, then `feat:`) — tests written first
 Tests (`cache/*.test.ts`, no React): cache miss → fetch, no cached emit; cache hit → `onData(cached)` synchronously

@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, type Mock } from 'vitest'
 import { createDeferred } from '../test/deferred'
@@ -147,5 +147,57 @@ describe('App infinite scrolling and filters', () => {
     expect(screen.getByRole('button', { name: 'Load more' })).toBeInTheDocument()
     expect(oldObservers[0]?.disconnected).toBe(true)
     expect(activeObservers()).toHaveLength(0)
+  })
+})
+
+describe('App integration: API response to screen', () => {
+  it('shows a previously selected rocket from cache immediately when re-selected, then refreshes it', async () => {
+    const user = userEvent.setup()
+    const fetchMock = stubApi()
+    await renderAppWithRockets()
+    const select = screen.getByRole('combobox', { name: 'Rocket' })
+    await user.selectOptions(select, 'Starship')
+    await screen.findByText('Flight 12')
+    await user.selectOptions(select, 'Falcon Heavy')
+    await screen.findByText('NROL-97')
+    const starshipRequests = () =>
+      launchRequests(fetchMock).filter((url) => url.searchParams.get('rocket__configuration__name') === 'Starship')
+    expect(starshipRequests()).toHaveLength(1)
+    // From now on Starship requests never answer, so any Starship rows on screen came from the cache.
+    fetchMock.mockImplementation(async (input) => {
+      const url = new URL(requestUrl(input))
+      const isStarship = url.searchParams.get('rocket__configuration__name') === 'Starship'
+      return isStarship ? new Promise<Response>(() => {}) : fixtureApi(url)
+    })
+
+    await user.selectOptions(select, 'Starship')
+
+    // On screen in the same render as the selection: no loading state.
+    expect(screen.queryByText('Loading launches…')).not.toBeInTheDocument()
+    expect(shownMissions()).toEqual(['Flight 12', 'Flight 13', 'Starlink Group 31-1 (Starship Flight 14)'])
+    expect(starshipRequests()).toHaveLength(2) // the background refresh
+  })
+
+  it('renders fallbacks when the API omits mission, rocket, image, details and date', async () => {
+    const fetchMock = stubApi()
+    fetchMock.mockImplementation(async (input) => {
+      const url = new URL(requestUrl(input))
+      return url.pathname.endsWith('/launches/') ? jsonResponse(fixtures.missingFields) : fixtureApi(url)
+    })
+    render(<App />)
+    await waitForLaunches()
+
+    const rows = within(screen.getByRole('table', { name: 'SpaceX launches' })).getAllByRole('row').slice(1)
+    expect(rows).toHaveLength(3)
+    const [noMission, noRocketOrImage, noDetailsOrDate] = rows as [HTMLElement, HTMLElement, HTMLElement]
+    // Launch 1: `mission` is null → no mission name and no details.
+    expect(within(noMission).getByRole('rowheader')).toHaveTextContent('Unknown mission')
+    expect(noMission).toHaveTextContent('No details available.')
+    // Launch 2: `rocket` and `image` are null.
+    expect(within(noRocketOrImage).getAllByRole('cell')[0]).toHaveTextContent('—')
+    expect(within(noRocketOrImage).getByRole('img', { name: 'No patch available' })).toBeInTheDocument()
+    // Launch 3: no description and no date.
+    expect(noDetailsOrDate).toHaveTextContent('No details available.')
+    expect(noDetailsOrDate).toHaveTextContent('Date TBD')
   })
 })
