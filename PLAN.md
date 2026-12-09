@@ -24,12 +24,10 @@ Old `launches-page1.json` / `launches-page2.json` deleted (staged). New files in
 
 | File | Source | count / results / next |
 |---|---|---|
-| `launches-spacex-p1.json` | `/launches/?limit=3&rocket__configuration__manufacturer__name=SpaceX` | 194 / 3 / yes |
-| `launches-spacex-p2.json` | p1's `next` | 194 / 3 / yes |
-| `launches-falcon-heavy-p1.json` | p1 query + `rocket__configuration__name=Falcon Heavy` | 7 / 3 / yes |
-| `launches-falcon-heavy-p2.json` | its `next` | 7 / 3 / yes |
-| `launches-falcon-heavy-p3-last.json` | its `next` — **end of results** | 7 / 1 / null |
-| `launches-starship-p1.json` | `rocket__configuration__name=Starship` | 7 / 3 / yes |
+| `launches-spacex-p1.json` | `/launches/?limit=30&rocket__configuration__manufacturer__name=SpaceX` | 194 / 30 / yes |
+| `launches-spacex-p2.json` | p1's `next` | 194 / 30 / yes |
+| `launches-falcon-heavy.json` | p1 query + `rocket__configuration__name=Falcon Heavy` — **end of results** | 7 / 7 / null |
+| `launches-starship.json` | `rocket__configuration__name=Starship` | 7 / 7 / null |
 | `launches-empty.json` | `rocket__configuration__name=Falcon 1` (real empty result) | 0 / 0 / null |
 | `launcher-configurations-spacex.json` | `/launcher_configurations/?manufacturer__name=SpaceX&limit=100` | 13 / 13 / null |
 | `launches-missing-fields.json` | **hand-made** from spacex-p1: #1 `mission: null`; #2 `rocket: null`, `image: null`; #3 `mission.description: null`, `net: null`, broken `thumbnail_url` | 3 / 3 / null |
@@ -41,9 +39,7 @@ New facts from the capture:
 - The API **re-orders and re-encodes** params in `next` (`limit, offset, manufacturer, name`; space → `+`), so the
   page-1 URL I build and the API's URLs differ in shape → cache keys must be normalized (Q22).
 - Invalid-JSON / wrong-shape / 429 / 5xx cases will be inlined in tests via the fetch mock, not stored as files.
-- ⚠️ **After SPEC amendment A1 these must be re-captured with `limit=30`** (prerequisite for Phase 2).
-  Expected: spacex p1 + p2 (30 rows each, `next` set), falcon-heavy p1 (7 rows, `next: null`, so the end of results
-  arrives in a single batch), starship p1 (7 rows), empty, configurations (unchanged), and missing-fields rebuilt from the new p1.
+- Re-captured at `limit=30` after SPEC amendment A1 (start of Phase 2); the table above is current.
 
 ### SPEC amendment A1 — fetch batches of 30, display pages of 3
 Verified via `GET /2.3.0/api-throttle/`: prod = **15 requests / 3600 s** per IP (5 were already used from this IP
@@ -142,7 +138,7 @@ src/
   api/errors.ts               ApiError with kind: network | rate-limit | server | http | invalid-response
   api/http.ts                 fetchJson(url, signal?): fetch + status → ApiError mapping + JSON parse
   api/guards.ts               Hand-written type guards for paginated launch / config payloads
-  api/launches.ts             buildFirstPageUrl(rocket|null), fetchLaunchPage(url) → LaunchPage {launches, next}
+  api/launches.ts             buildFirstBatchUrl(rocket|null), fetchLaunchBatch(url, signal?) → LaunchBatch {launches, next}
   api/rockets.ts              fetchSpaceXRocketNames(): follows `next`, dedupes + sorts names
   domain/launch.ts            UI Launch type {id, missionName, rocketName, net, netPrecision, details, thumbnailUrl} + toLaunch()
   cache/queryCache.ts         Framework-agnostic cache: entries Map + in-flight Map; peek/fetch/clear
@@ -175,9 +171,9 @@ Strict tsconfig, Vitest + RTL + jsdom, scripts `test` / `test:e2e`, env files, r
 Tests: `App renders a heading` smoke test; lint + typecheck pass.
 
 **Phase 2 — API service & types** (`feat:`) — first re-capture fixtures at `limit=30` (fixtures commit)
-Tests (`api/*.test.ts`): success → mapped `LaunchPage`; network failure → `ApiError(network)`; non-JSON / wrong shape →
+Tests (`api/*.test.ts`): success → mapped `LaunchBatch`; network failure → `ApiError(network)`; non-JSON / wrong shape →
 `invalid-response`; 429 → `rate-limit`; 500/503 → `server`; empty results → `[]`, `next: null`; missing mission / rocket /
-image / description → nulls not throws; `buildFirstPageUrl` includes `limit=30`, manufacturer, encoded rocket name, omits
+image / description → nulls not throws; `buildFirstBatchUrl` includes `limit=30`, manufacturer, encoded rocket name, omits
 rocket for All; `next` URL used verbatim.
 
 **Phase 3 — Rocket configurations** (`feat:`)
@@ -197,7 +193,7 @@ Wire `RocketFilter` to the hook.
 `usePaginatedLaunches` + `LaunchList` (minimal markup) + Load More through page 10.
 Tests: batch 1 auto-fetched and exactly 3 rows shown; click appends rows 4–6 with **zero** new fetch calls; 9 clicks →
 30 rows, still one fetch; rows preserved on append; Load More hidden when all records are shown and `next` is null
-(Falcon Heavy: 7 records → pages of 3/3/1, then hidden); button disabled/busy while a batch loads and double-click
+(Falcon Heavy: 7 records in one batch → pages of 3/3/1, then hidden); button disabled/busy while a batch loads and double-click
 → one request; duplicate IDs across batches rendered once;
 filter change resets to page 1 and refetches; switch back to All; filter A → B while A in flight → A's response ignored;
 cached page 1 for a previous filter shown immediately then refreshed.

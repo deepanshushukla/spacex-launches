@@ -16,15 +16,16 @@ it; it uses mocked routes with fixtures, never the live API).
 - Development (`.env.development`) uses `https://lldev.thespacedevs.com/2.3.0`.
 - Production (`.env.production`) uses `https://ll.thespacedevs.com/2.3.0` (SPEC.md).
   Prod allows ~15 anonymous req/hour, so never point dev or tests at it.
+- Tests (`.env.test`) use `https://ll.test.invalid/2.3.0`. `.invalid` never resolves,
+  so a test that forgets to mock fetch fails instead of calling a real API.
 
 ## Fixtures (`/fixtures`)
-Captured from lldev with `rocket__configuration__manufacturer__name=SpaceX`.
-Don't edit captured files by hand.
-TODO: these were captured with `limit=3`. SPEC amendment A1 changed it to
-`limit=30`, so re-capture them before Phase 2.
-- `launches-spacex-p1.json`, `launches-spacex-p2.json`: All Rockets, pages 1–2.
-- `launches-falcon-heavy-p1/p2/p3-last.json`: rocket filter; p3 has `next: null`.
-- `launches-starship-p1.json`: a second filter.
+Captured from lldev with `limit=30&rocket__configuration__manufacturer__name=SpaceX`
+(SPEC amendment A1). Don't edit captured files by hand.
+- `launches-spacex-p1.json`, `launches-spacex-p2.json`: All Rockets, batches 1–2
+  (30 rows each, 194 total, no shared ids).
+- `launches-falcon-heavy.json`: rocket filter, 7 rows, `next: null` (end of results).
+- `launches-starship.json`: a second filter, 7 rows, `next: null`.
 - `launches-empty.json`: real empty result (Falcon 1).
 - `launcher-configurations-spacex.json`: 13 configs, 6 distinct names.
 - `launches-missing-fields.json`: the only HAND-MADE fixture (null mission,
