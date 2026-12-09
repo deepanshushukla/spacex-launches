@@ -19,6 +19,88 @@ No test calls a real API. Vitest stubs `fetch` with fixtures from `/fixtures`, a
 `.env.test` points at `https://ll.test.invalid`, a host that never resolves.
 Playwright intercepts every non-localhost request and answers from the same fixtures.
 
+## Architecture
+
+```
+src/
+  api/         fetch + validation, no React   http.ts → launches.ts / rockets.ts, guards.ts, errors.ts
+  domain/      UI-shaped types                 launch.ts (Launch, toLaunch: nested API → flat, null-safe)
+  cache/       cache-and-network, no React     queryCache.ts, cacheAndNetwork.ts, cacheKey.ts, sharedCache.ts
+  hooks/       React bindings                  useCacheAndNetwork, usePaginatedLaunches, useInfiniteScroll, useMediaQuery
+  components/  UI                              LaunchList → LaunchTable | LaunchCards → rows (memo) → LaunchDate, PatchImage
+  utils/       pure helpers                    formatLaunchDate, errorMessage
+```
+
+How a page of launches gets on screen:
+
+```
+App ─ RocketFilter ◄─ useCacheAndNetwork(rocketNamesCache, fetchSpaceXRocketNames)
+ └─ <LaunchList key={rocket}>                 a new rocket remounts the list: rows and pagination reset
+      ├─ usePaginatedLaunches(rocket)
+      │    └─ cacheAndNetwork(launchBatchCache, key = normalised URL, fetchLaunchBatch)
+      │         1. cached batch? deliver it synchronously
+      │         2. always refetch (identical in-flight requests share one fetch)
+      │         3. success → update cache + UI; failure → report, keep cached rows
+      ├─ useInfiniteScroll  (sentinel after the last row, from page 10 onward)
+      └─ useMediaQuery      (< 640px → cards, otherwise table)
+```
+
+- **Batches and pages (SPEC amendment A1).** The API is asked for 30 launches per
+  request; the UI reveals 3 per page. Pages 1–10 come from the first request, so
+  the second request happens exactly at the page 10 → 11 boundary where infinite
+  scrolling starts. The production API allows 15 anonymous requests per hour, and
+  this cuts requests about tenfold.
+- **Cache keys** are request URLs with sorted query parameters. The URL already
+  contains the rocket filter, batch size and offset, so different filters and
+  pages get different entries. Sorting makes the URL we build and the API's `next`
+  URL agree.
+- **Stale responses** cannot overwrite newer results: changing the rocket remounts
+  `LaunchList`, and unmounting unsubscribes every request of the old filter.
+  A request still completes and fills the cache for the next reader.
+- **Duplicate requests** are blocked three ways: each list skips URLs it already
+  requested, the observer is off while a batch loads, and the cache shares
+  identical in-flight requests (this also makes Strict Mode's double mount send one
+  request).
+
+## Trade-offs and known limitations
+
+- **First load is heavy.** A 30-launch batch in the API's normal mode is ≈ 400 KB
+  (list mode would be smaller but omits `mission`). On lldev this took 5–8 s.
+  Accepted in exchange for the request budget.
+- **No prefetching.** Batch 2 is requested only when page 11 is needed, so a spinner
+  shows briefly there; prefetching would spend rate-limited requests the user may
+  never need.
+- **Offset pagination + background refresh.** If launches shift between requests,
+  a batch can overlap its neighbour (handled: rows are deduplicated by `id`) or
+  skip a launch (not detectable with offset pagination).
+- **Cache never expires** and every read refreshes, as the spec asks. A short
+  freshness window would save requests when flipping between filters.
+- **Layout switch in JavaScript** (`matchMedia`) rather than CSS only, so unit tests
+  can check it; Playwright checks the real CSS at 375, 700 and 1280 px.
+- **Rocket list failure has no Retry.** "All Rockets" still works; reload to retry.
+- **Load More's loading state is nearly unreachable** since pages 1–10 always come
+  from the first batch; it is kept as a safeguard for when deduplication leaves
+  fewer than 30 launches.
+
+## Decision log
+
+Decisions the spec does not settle, made during implementation (see PLAN.md §1
+for the original questions and defaults):
+
+| Area | Decision |
+|---|---|
+| API | Batches of 30, pages of 3 (amendment A1). API's default order. Normal response mode. Hand-written runtime guards, no schema library. |
+| Environments | `VITE_API_BASE_URL`: lldev in development, `ll.thespacedevs.com` in production, unresolvable `ll.test.invalid` in tests. |
+| Errors | One `ApiError` with a `kind`; separate copy for 429, 5xx and network; Retry button, no automatic retry. A cancelled request is not an error. |
+| Rocket filter | One option per configuration name (13 configurations → 6 names), retired rockets included, A–Z after "All Rockets". Follow `next` with `limit=100`. |
+| Pagination | Filter change = remount via `key`. Re-selecting a filter starts at page 1 from its cached first batch. Refreshed batches replace old ones in place; first occurrence of an `id` wins. |
+| Infinite scroll | Load More for pages 1–10; the sentinel takes over once page 10 is shown, with a 200 px preload margin. No fallback button. No end-of-list message. |
+| Cache | One typed `QueryCache` per value type. A subscriber leaving never cancels a shared request. Results of requests started before `clear()` are dropped. |
+| UI | Dates in the user's locale and time zone, with the zone shown; detail follows `net_precision`. Fallbacks: "Unknown mission", "—", "Date TBD", "No details available.", placeholder image. Details clamped to 3 lines. Cards below 640 px; table scrolls sideways inside its own region below 760 px. |
+| Accessibility | Native `<select>` and `<button>`s; Load More uses `aria-disabled` while busy so it keeps focus; mission name is the row header; a live region announces "Showing N launches."; focus moves to the first new launch when the pressed button disappears. |
+| Performance | Rows and cards are memoised; launch objects keep their identity across renders, so appending renders only the new rows. |
+| Tests | Fixtures captured from lldev; no live API in any test. Keyboard selection in Playwright uses type-ahead because arrow-key behaviour on a native `<select>` differs per OS. |
+
 ## SPEC §8 test coverage
 
 Every item in SPEC §8 maps to at least one named test. File paths are relative to `src/`

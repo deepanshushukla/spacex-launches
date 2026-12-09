@@ -131,6 +131,13 @@ test.describe('desktop (1280 × 900)', () => {
     }
     await page.keyboard.press('Enter')
     await expect(missions(page)).toHaveCount(6)
+    await expect(loadMore).toBeFocused()
+
+    // The 7th and last Falcon Heavy launch: Load More disappears, and focus
+    // moves to the launch just revealed instead of dropping to the page top.
+    await page.keyboard.press('Enter')
+    await expect(loadMore).toHaveCount(0)
+    await expect(missions(page).nth(6)).toBeFocused()
   })
 
   test('a broken patch image falls back to the placeholder', async ({ page }) => {

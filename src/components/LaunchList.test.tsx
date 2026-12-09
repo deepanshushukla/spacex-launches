@@ -433,3 +433,89 @@ describe('LaunchList infinite scrolling', () => {
     expect(launchRequests(fetchMock)).toHaveLength(2)
   })
 })
+
+describe('LaunchList keyboard focus and announcements', () => {
+  async function focusLoadMore(user: UserEvent) {
+    const button = screen.getByRole('button', { name: 'Load more' })
+    while (document.activeElement !== button) await user.tab()
+    return button
+  }
+
+  it('keeps focus on Load more while the button stays on screen', async () => {
+    const user = userEvent.setup()
+    stubApi()
+    render(<LaunchList rocket={null} />)
+    await waitForLaunches()
+
+    const button = await focusLoadMore(user)
+    await user.keyboard('{Enter}')
+
+    expect(shownMissions()).toHaveLength(6)
+    expect(button).toHaveFocus()
+  })
+
+  it('moves focus to the first new launch when Load more gives way to infinite scrolling', async () => {
+    const user = userEvent.setup()
+    stubApi()
+    render(<LaunchList rocket={null} />)
+    await waitForLaunches()
+
+    await focusLoadMore(user)
+    for (let page = 2; page <= 10; page++) await user.keyboard('{Enter}')
+
+    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument()
+    // Launch 28 is the first of page 10, the page that last click revealed.
+    expect(screen.getAllByTestId('launch-mission')[27]).toHaveFocus()
+  })
+
+  it('moves focus to the first new launch when the last page is revealed', async () => {
+    const user = userEvent.setup()
+    stubApi()
+    render(<LaunchList rocket="Falcon Heavy" />)
+    await waitForLaunches()
+
+    await focusLoadMore(user)
+    await user.keyboard('{Enter}') // launches 4–6
+    await user.keyboard('{Enter}') // launch 7, the last one
+
+    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument()
+    expect(screen.getByText('WGS-12 (USSF-206)')).toHaveFocus()
+  })
+
+  it('moves focus to the first new launch after a successful Retry', async () => {
+    const user = userEvent.setup()
+    let failBatch2 = true
+    const fetchMock = stubApi()
+    fetchMock.mockImplementation(async (input) => {
+      const url = new URL(requestUrl(input))
+      if (url.searchParams.get('offset') === '30' && failBatch2) {
+        failBatch2 = false
+        return jsonResponse({ detail: 'down' }, 503)
+      }
+      return fixtureApi(url)
+    })
+    render(<LaunchList rocket={null} />)
+    await waitForLaunches()
+    await clickLoadMore(user, 9)
+    scrollSentinelIntoView()
+    await screen.findByRole('alert')
+
+    const retry = screen.getByRole('button', { name: 'Retry' })
+    retry.focus()
+    await user.keyboard('{Enter}')
+
+    await screen.findByText('Starlink Group 17-26')
+    expect(screen.getByText('Starlink Group 17-26')).toHaveFocus()
+  })
+
+  it('announces how many launches are shown after each reveal', async () => {
+    const user = userEvent.setup()
+    stubApi()
+    render(<LaunchList rocket={null} />)
+    await waitForLaunches()
+
+    expect(screen.getByText('Showing 3 launches.')).toHaveAttribute('aria-live', 'polite')
+    await clickLoadMore(user, 1)
+    expect(screen.getByText('Showing 6 launches.')).toHaveAttribute('aria-live', 'polite')
+  })
+})

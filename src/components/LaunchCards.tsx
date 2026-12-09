@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import type { Launch } from '../domain/launch'
 import { FALLBACK } from './fallbacks'
 import { LaunchDate } from './LaunchDate'
@@ -21,12 +22,13 @@ export function LaunchCards({ launches }: LaunchCardsProps) {
   )
 }
 
-function LaunchCard({ launch }: { launch: Launch }) {
+// memo: appended launches render; existing cards (same `launch` object) do not.
+const LaunchCard = memo(function LaunchCard({ launch }: { launch: Launch }) {
   return (
     <article className="launch-card">
       <PatchImage url={launch.thumbnailUrl} missionName={launch.missionName} />
       <div className="launch-card__body">
-        <h2 className="launch-card__title" data-testid="launch-mission">
+        <h2 className="launch-card__title" tabIndex={-1} data-launch-heading data-testid="launch-mission">
           {launch.missionName ?? <span className="muted">{FALLBACK.missionName}</span>}
         </h2>
         <dl className="launch-card__facts">
@@ -45,4 +47,4 @@ function LaunchCard({ launch }: { launch: Launch }) {
       </div>
     </article>
   )
-}
+})
