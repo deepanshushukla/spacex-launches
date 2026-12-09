@@ -18,3 +18,8 @@ export interface ApiLaunch {
   rocket?: { configuration?: { name?: string | null } | null } | null
   image?: { thumbnail_url?: string | null } | null
 }
+
+// Only the name is used: it is both the dropdown label and the filter value.
+export interface ApiLauncherConfig {
+  name: string
+}
