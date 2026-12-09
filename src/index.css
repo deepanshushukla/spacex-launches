@@ -1,7 +1,15 @@
-/* Base styles only. Component and responsive styles come in milestone 6. */
+/* Design tokens and base element styles. Component styles live in App.css. */
 :root {
   --text: #1f2328;
+  --muted: #59636e;
   --bg: #ffffff;
+  --surface: #f6f8fa;
+  --border: #d1d9e0;
+  --accent: #0969da;
+  --accent-text: #ffffff;
+  --danger: #cf222e;
+  --danger-bg: #ffebe9;
+  --focus: #0969da;
 
   font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
   line-height: 1.5;
@@ -13,16 +21,36 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --text: #e6edf3;
+    --muted: #9198a1;
     --bg: #0d1117;
+    --surface: #151b23;
+    --border: #3d444d;
+    --accent: #4493f8;
+    --accent-text: #0d1117;
+    --danger: #f85149;
+    --danger-bg: #2d1214;
+    --focus: #4493f8;
   }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
 
 body {
   margin: 0;
+  background: var(--bg);
 }
 
-.app {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 16px;
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
 }

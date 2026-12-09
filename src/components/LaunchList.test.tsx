@@ -1,10 +1,12 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
 import { StrictMode } from 'react'
 import { describe, expect, it, type Mock } from 'vitest'
 import { createDeferred } from '../../test/deferred'
 import { fixtureApi, requestUrl } from '../../test/fixtureApi'
 import { fixtures, SPACEX_P1_NEXT } from '../../test/fixtures'
+import { shownMissions, waitForLaunches } from '../../test/launchQueries'
+import { setViewportWidth } from '../../test/matchMedia'
 import { jsonResponse, stubFetch } from '../../test/mockFetch'
 import { LaunchList } from './LaunchList'
 
@@ -21,14 +23,6 @@ function launchRequests(fetchMock: FetchMock): string[] {
   return fetchMock.mock.calls.map(([input]) => requestUrl(input)).filter((url) => url.includes('/launches/'))
 }
 
-// Mission names of the launches currently on screen, in order.
-function shownMissions(): string[] {
-  const list = screen.getByRole('list', { name: 'Launches' })
-  return within(list)
-    .getAllByRole('listitem')
-    .map((item) => item.textContent ?? '')
-}
-
 async function clickLoadMore(user: UserEvent, times: number) {
   for (let i = 0; i < times; i++) {
     await user.click(screen.getByRole('button', { name: 'Load more' }))
@@ -41,7 +35,7 @@ describe('LaunchList pagination', () => {
     render(<LaunchList rocket={null} />)
 
     expect(screen.getByRole('status')).toHaveTextContent('Loading launches')
-    await screen.findByRole('list', { name: 'Launches' })
+    await waitForLaunches()
 
     expect(shownMissions()).toEqual(['NROL-77', 'Starlink Group 15-11', 'Starlink Group 6-90'])
     expect(launchRequests(fetchMock)).toHaveLength(1)
@@ -51,7 +45,7 @@ describe('LaunchList pagination', () => {
     const user = userEvent.setup()
     const fetchMock = stubApi()
     render(<LaunchList rocket={null} />)
-    await screen.findByRole('list', { name: 'Launches' })
+    await waitForLaunches()
 
     await clickLoadMore(user, 1)
 
@@ -70,7 +64,7 @@ describe('LaunchList pagination', () => {
     const user = userEvent.setup()
     const fetchMock = stubApi()
     render(<LaunchList rocket={null} />)
-    await screen.findByRole('list', { name: 'Launches' })
+    await waitForLaunches()
 
     await clickLoadMore(user, 9)
 
@@ -82,7 +76,7 @@ describe('LaunchList pagination', () => {
     const user = userEvent.setup()
     const fetchMock = stubApi()
     render(<LaunchList rocket={null} />)
-    await screen.findByRole('list', { name: 'Launches' })
+    await waitForLaunches()
 
     await clickLoadMore(user, 10)
     await screen.findByText('Starlink Group 17-26') // first launch of batch 2
@@ -100,7 +94,7 @@ describe('LaunchList pagination', () => {
     const user = userEvent.setup()
     const fetchMock = stubApi()
     render(<LaunchList rocket="Falcon Heavy" />)
-    await screen.findByRole('list', { name: 'Launches' })
+    await waitForLaunches()
 
     await clickLoadMore(user, 1)
     expect(shownMissions()).toHaveLength(6)
@@ -120,7 +114,7 @@ describe('LaunchList pagination', () => {
       return url.searchParams.get('offset') === '30' ? batch2.promise : fixtureApi(url)
     })
     render(<LaunchList rocket={null} />)
-    await screen.findByRole('list', { name: 'Launches' })
+    await waitForLaunches()
 
     await clickLoadMore(user, 10)
     const button = screen.getByRole('button', { name: 'Load more' })
@@ -150,7 +144,7 @@ describe('LaunchList pagination', () => {
       return url.searchParams.get('offset') === '30' ? jsonResponse(overlappingP2) : fixtureApi(url)
     })
     render(<LaunchList rocket={null} />)
-    await screen.findByRole('list', { name: 'Launches' })
+    await waitForLaunches()
 
     await clickLoadMore(user, 10)
     await screen.findByText('Starlink Group 6-108') // second launch of batch 2
@@ -178,7 +172,7 @@ describe('LaunchList pagination', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load launches")
     await user.click(screen.getByRole('button', { name: 'Retry' }))
 
-    await screen.findByRole('list', { name: 'Launches' })
+    await waitForLaunches()
     expect(shownMissions()).toHaveLength(3)
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
@@ -196,7 +190,7 @@ describe('LaunchList pagination', () => {
       return fixtureApi(url)
     })
     render(<LaunchList rocket={null} />)
-    await screen.findByRole('list', { name: 'Launches' })
+    await waitForLaunches()
 
     await clickLoadMore(user, 10)
 
@@ -216,7 +210,7 @@ describe('LaunchList pagination', () => {
         <LaunchList rocket={null} />
       </StrictMode>,
     )
-    await screen.findByRole('list', { name: 'Launches' })
+    await waitForLaunches()
 
     expect(launchRequests(fetchMock)).toHaveLength(1)
   })
@@ -224,7 +218,7 @@ describe('LaunchList pagination', () => {
   it('shows a cached first batch immediately on remount, then refreshes it', async () => {
     const fetchMock = stubApi()
     const first = render(<LaunchList rocket={null} />)
-    await screen.findByRole('list', { name: 'Launches' })
+    await waitForLaunches()
     first.unmount()
 
     render(<LaunchList rocket={null} />)
@@ -233,5 +227,99 @@ describe('LaunchList pagination', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
     expect(shownMissions()).toHaveLength(3)
     expect(launchRequests(fetchMock)).toHaveLength(2) // the background refresh
+  })
+})
+
+describe('LaunchList states and layout', () => {
+  it.each([
+    [429, 'The launch service is limiting requests (HTTP 429). Wait a few minutes, then try again.'],
+    [503, 'The launch service is having problems (HTTP 503). Try again shortly.'],
+  ])('explains an HTTP %i on the first load', async (status, message) => {
+    const fetchMock = stubApi()
+    fetchMock.mockResolvedValueOnce(jsonResponse({ detail: 'x' }, status))
+    render(<LaunchList rocket={null} />)
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent("Couldn't load launches")
+    expect(alert).toHaveTextContent(message)
+  })
+
+  it('explains a network failure on the first load', async () => {
+    const fetchMock = stubApi()
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    render(<LaunchList rocket={null} />)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't reach the launch service")
+  })
+
+  it('keeps cached launches and shows a notice when the background refresh fails', async () => {
+    const fetchMock = stubApi()
+    const first = render(<LaunchList rocket={null} />)
+    await waitForLaunches()
+    first.unmount()
+    fetchMock.mockImplementation(async () => jsonResponse({ detail: 'down' }, 503))
+
+    render(<LaunchList rocket={null} />)
+
+    expect(await screen.findByRole('status')).toHaveTextContent("Couldn't refresh launches")
+    expect(shownMissions()).toEqual(['NROL-77', 'Starlink Group 15-11', 'Starlink Group 6-90'])
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Load more' })).toBeInTheDocument()
+  })
+
+  it('uses a different empty message for All Rockets', async () => {
+    const fetchMock = stubApi()
+    fetchMock.mockImplementation(async () => jsonResponse(fixtures.empty))
+    render(<LaunchList rocket={null} />)
+
+    expect(await screen.findByText('No SpaceX launches found.')).toBeInTheDocument()
+  })
+
+  it('shows a table on desktop', async () => {
+    stubApi()
+    render(<LaunchList rocket={null} />)
+    await waitForLaunches()
+
+    expect(screen.getByRole('table', { name: 'SpaceX launches' })).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'SpaceX launches' })).not.toBeInTheDocument()
+  })
+
+  it('shows cards instead of a table on mobile', async () => {
+    setViewportWidth(375)
+    stubApi()
+    render(<LaunchList rocket={null} />)
+    await waitForLaunches()
+
+    expect(screen.getByRole('list', { name: 'SpaceX launches' })).toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Load more' })).toBeInTheDocument()
+  })
+
+  it('keeps the revealed launches when the layout changes size', async () => {
+    const user = userEvent.setup()
+    stubApi()
+    render(<LaunchList rocket={null} />)
+    await waitForLaunches()
+    await clickLoadMore(user, 2)
+
+    act(() => setViewportWidth(375))
+
+    expect(screen.getByRole('list', { name: 'SpaceX launches' })).toBeInTheDocument()
+    expect(shownMissions()).toHaveLength(9)
+  })
+
+  it('Load more works from the keyboard (Tab to it, then Enter or Space)', async () => {
+    const user = userEvent.setup()
+    stubApi()
+    render(<LaunchList rocket={null} />)
+    await waitForLaunches()
+
+    // Tab past the table's scroll region and the patch images to the button.
+    const button = screen.getByRole('button', { name: 'Load more' })
+    while (document.activeElement !== button) await user.tab()
+    await user.keyboard('{Enter}')
+    expect(shownMissions()).toHaveLength(6)
+    await user.keyboard(' ')
+    expect(shownMissions()).toHaveLength(9)
   })
 })

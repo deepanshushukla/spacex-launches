@@ -3,6 +3,11 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
 import { afterEach } from 'vitest'
 import { clearSharedCaches } from '../src/cache/sharedCache'
+import { installMatchMedia, resetViewport } from './matchMedia'
+
+// Pure tests run in the node environment, where there is no window.
+const hasDom = typeof window !== 'undefined'
+if (hasDom) installMatchMedia()
 
 afterEach(() => {
   // We don't enable Vitest globals, so RTL can't register its automatic cleanup.
@@ -10,4 +15,5 @@ afterEach(() => {
   cleanup()
   // The app caches are module singletons; empty them so tests stay independent.
   clearSharedCaches()
+  if (hasDom) resetViewport()
 })

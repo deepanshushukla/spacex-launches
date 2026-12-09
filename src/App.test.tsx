@@ -1,9 +1,10 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, type Mock } from 'vitest'
 import { createDeferred } from '../test/deferred'
 import { fixtureApi, requestUrl } from '../test/fixtureApi'
 import { fixtures } from '../test/fixtures'
+import { shownMissions, waitForLaunches } from '../test/launchQueries'
 import { jsonResponse, stubFetch } from '../test/mockFetch'
 import App from './App'
 
@@ -21,17 +22,10 @@ function launchRequests(fetchMock: FetchMock): URL[] {
     .filter((url) => url.pathname.endsWith('/launches/'))
 }
 
-function shownMissions(): string[] {
-  const list = screen.getByRole('list', { name: 'Launches' })
-  return within(list)
-    .getAllByRole('listitem')
-    .map((item) => item.textContent ?? '')
-}
-
 async function renderAppWithRockets() {
   render(<App />)
   await screen.findByRole('option', { name: 'Falcon Heavy' })
-  await screen.findByRole('list', { name: 'Launches' })
+  await waitForLaunches()
 }
 
 describe('App', () => {
@@ -64,11 +58,11 @@ describe('App', () => {
     })
     render(<App />)
 
-    expect(await screen.findByText("Couldn't load the rocket list. You can still browse all rockets.")).toHaveRole(
-      'alert',
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't load the rocket list. You can still browse all rockets.",
     )
     expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['All Rockets'])
-    await screen.findByRole('list', { name: 'Launches' })
+    await waitForLaunches()
   })
 })
 

@@ -1,9 +1,11 @@
 import { useState } from 'react'
+import './App.css'
 import { buildRocketConfigsUrl, fetchSpaceXRocketNames } from './api/rockets'
 import { cacheKeyFromUrl } from './cache/cacheKey'
 import { rocketNamesCache } from './cache/sharedCache'
 import { LaunchList } from './components/LaunchList'
 import { RocketFilter } from './components/RocketFilter'
+import { StatusMessage } from './components/StatusMessage'
 import { useCacheAndNetwork } from './hooks/useCacheAndNetwork'
 
 const ROCKET_NAMES_KEY = cacheKeyFromUrl(buildRocketConfigsUrl())
@@ -16,12 +18,14 @@ function App() {
 
   return (
     <main className="app">
-      <h1>SpaceX Launch Explorer</h1>
+      <header className="app__header">
+        <h1>SpaceX Launch Explorer</h1>
+        <RocketFilter rockets={rockets.data ?? []} value={selectedRocket} onChange={setSelectedRocket} />
+      </header>
 
-      <RocketFilter rockets={rockets.data ?? []} value={selectedRocket} onChange={setSelectedRocket} />
-      {rockets.isLoading && <p role="status">Loading rockets…</p>}
+      {rockets.isLoading && <StatusMessage kind="loading">Loading rockets…</StatusMessage>}
       {rockets.error !== null && rockets.data === undefined && (
-        <p role="alert">Couldn't load the rocket list. You can still browse all rockets.</p>
+        <StatusMessage kind="error">Couldn't load the rocket list. You can still browse all rockets.</StatusMessage>
       )}
 
       {/* A new key remounts the list: records and pagination reset for the new rocket. */}
