@@ -34,7 +34,7 @@ src/
   api/         fetch + validation, no React   http → launches / rockets, guards, errors, types (one folder each)
   domain/      UI-shaped types                 launch.ts (Launch, toLaunch: nested API → flat, null-safe)
   cache/       cache-and-network, no React     queryCache, cacheAndNetwork, cacheKey, sharedCache (one folder each)
-  hooks/       React bindings, one folder each useCacheAndNetwork, usePaginatedLaunches, useInfiniteScroll, useMediaQuery, useFocusNewLaunch
+  hooks/       React bindings, one folder each useCacheAndNetwork, usePaginatedLaunches, useInfiniteScroll, useMediaQuery, useRocketFromUrl
   components/  UI, one folder per component    LaunchList → LaunchTable | LaunchCards → rows (memo) → LaunchDate, PatchImage, ExpandableText; LoadMore
   utils/       pure helpers                    formatLaunchDate, errorMessage (one folder each)
 ```
@@ -65,12 +65,11 @@ App ─ RocketFilter ◄─ useCacheAndNetwork(rocketNamesCache, fetchSpaceXRock
   contains the rocket filter, `limit` and offset, so different filters and pages
   get different entries. Sorting makes the URL we build and the API's `next` URL agree.
 - **Stale responses** cannot overwrite newer results: changing the rocket remounts
-  `LaunchList`, and unmounting unsubscribes every request of the old filter.
+  `LaunchList`; the old list's `mountedRef` is then false, so its late responses are ignored.
   A request still completes and fills the cache for the next reader.
-- **Duplicate requests** are blocked three ways: each list skips URLs it already
-  requested, Load More and the scroll observer are inactive while a page loads,
-  and the cache shares identical in-flight requests (this also makes Strict Mode's
-  double mount send one request).
+- **Duplicate requests** are blocked two ways: Load More and the scroll observer
+  are inactive while a page loads, and the cache shares identical in-flight
+  requests (this also makes Strict Mode's double mount send one request).
 
 ## Trade-offs and known limitations
 
@@ -105,7 +104,7 @@ for every question and its answer):
 | Infinite scroll | Load More for pages 1–10; the sentinel takes over once page 10 is shown, with a 200 px preload margin. No fallback button. No end-of-list message. |
 | Cache | One typed `QueryCache` per value type. A subscriber leaving never cancels a shared request. Results of requests started before `clear()` are dropped. Optional `localStorage` persistence for launch pages only (A4, off by default). |
 | UI | Dates in the user's locale and time zone, with the zone shown; detail follows `net_precision`. Fallbacks: "Unknown mission", "—", "Date TBD", "No details available.", placeholder image. Details clamped to 3 lines with Show more / Show less when cut off (amendment A2). Cards below 768 px (amendment A3); the table fits from 768 px. |
-| Accessibility | Native `<select>` and `<button>`s; Load More uses `aria-disabled` while busy so it keeps focus; mission name is the row header; "Show more details for <mission>" names its launch; a live region announces "Showing N launches."; focus moves to the first new launch when the pressed button disappears. |
+| Accessibility | Native `<select>` and `<button>`s; Load More uses `aria-disabled` while busy so it keeps focus; mission name is the row header; "Show more details for <mission>" names its launch; a live region announces "Showing N launches.". When the last Load More press removes the button, focus is not moved (kept simple on purpose). |
 | Performance | Rows and cards are memoised; launch objects keep their identity across renders, so appending renders only the new rows. |
 | Tests | Fixtures captured from lldev; the fake APIs page through them. No live API in any test. Keyboard selection in Playwright uses type-ahead because arrow-key behaviour on a native `<select>` differs per OS. |
 

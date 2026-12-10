@@ -202,9 +202,6 @@ you **keep your place**: the launches already revealed stay revealed.
 
 - Everything works **without a mouse**: Tab to the rocket dropdown, type a rocket's
   name to choose it, Tab to **Load more**, press Enter.
-- When Load more **disappears** after you press it (at page 10 or the last page),
-  the keyboard focus moves to the **first newly shown launch**, instead of jumping
-  back to the top of the page.
 - Screen readers hear **"Loading launches…"**, error messages, and **"Showing 6
   launches."** after each Load more.
 - The table is a real table with column headings, and each row is announced with
@@ -243,7 +240,7 @@ flowchart TD
 |---|---|---|
 | `App` | The whole page | Holds the title, the rocket dropdown and the launch list; remembers which rocket is selected |
 | `RocketFilter` | The **Rocket** dropdown | Lists "All Rockets" plus every SpaceX rocket name; tells the page when you pick one |
-| `LaunchList` | The launch area | Chooses table or cards, shows loading/empty/error messages, the Load more button or the invisible scroll marker, and moves keyboard focus when needed |
+| `LaunchList` | The launch area | Chooses table or cards, shows loading/empty/error messages, and the Load more button or the invisible scroll marker |
 | `LaunchTable` | The table (tablet and computer) | Five columns: Mission Name, Rocket Name, Launch Date, Details, Patch |
 | `LaunchCards` | The cards (phone) | The same information, one card per launch |
 | `LaunchDate` | A date | Shows the date as precisely as the library knows it (minute, day, month or just year) in your local time |

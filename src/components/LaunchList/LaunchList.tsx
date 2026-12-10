@@ -1,5 +1,4 @@
 import { MANUAL_PAGE_LIMIT } from '../../config'
-import { useFocusNewLaunch } from '../../hooks/useFocusNewLaunch/useFocusNewLaunch'
 import { useMediaQuery } from '../../hooks/useMediaQuery/useMediaQuery'
 import { usePaginatedLaunches } from '../../hooks/usePaginatedLaunches/usePaginatedLaunches'
 import { errorMessage } from '../../utils/errorMessage/errorMessage'
@@ -21,24 +20,13 @@ export function LaunchList({ rocket }: LaunchListProps) {
   const list = usePaginatedLaunches(rocket)
   // Pagination state lives in the hook above, so switching layouts keeps it.
   const isMobile = useMediaQuery(MOBILE_QUERY)
-  const { listRef, expectNewLaunches } = useFocusNewLaunch(list.launches.length)
-
-  // Pressing a button may remove it once new launches arrive; see useFocusNewLaunch.
-  function pressLoadMore() {
-    expectNewLaunches()
-    list.loadMore()
-  }
-  function pressRetry() {
-    expectNewLaunches()
-    list.retry()
-  }
 
   if (list.isInitialLoading) {
     return <StatusMessage kind="loading">Loading launches…</StatusMessage>
   }
   if (list.error !== null && list.launches.length === 0) {
     return (
-      <StatusMessage kind="error" onRetry={pressRetry}>
+      <StatusMessage kind="error" onRetry={list.retry}>
         <strong>Couldn't load launches.</strong> {errorMessage(list.error)}
       </StatusMessage>
     )
@@ -56,7 +44,7 @@ export function LaunchList({ rocket }: LaunchListProps) {
   const isInfinite = list.pageCount >= MANUAL_PAGE_LIMIT
 
   return (
-    <section className="launch-list" ref={listRef}>
+    <section className="launch-list">
       {/* Always rendered, so screen readers hear each change: "Showing 6 launches." */}
       <p className="visually-hidden" aria-live="polite" aria-atomic="true">
         {`Showing ${count} ${count === 1 ? 'launch' : 'launches'}.`}
@@ -71,7 +59,7 @@ export function LaunchList({ rocket }: LaunchListProps) {
       <div className="launch-list__footer">
         {list.isLoadingMore && <StatusMessage kind="loading">Loading more launches…</StatusMessage>}
         {list.error !== null && (
-          <StatusMessage kind="error" onRetry={pressRetry}>
+          <StatusMessage kind="error" onRetry={list.retry}>
             <strong>Couldn't load more launches.</strong> {errorMessage(list.error)}
           </StatusMessage>
         )}
@@ -79,8 +67,7 @@ export function LaunchList({ rocket }: LaunchListProps) {
           <LoadMore
             mode={isInfinite ? 'scroll' : 'button'}
             isLoading={list.isLoadingMore}
-            // Scrolling never moves focus, so only the button path calls expectNewLaunches.
-            onLoadMore={isInfinite ? list.loadMore : pressLoadMore}
+            onLoadMore={list.loadMore}
             watchKey={count}
           />
         )}

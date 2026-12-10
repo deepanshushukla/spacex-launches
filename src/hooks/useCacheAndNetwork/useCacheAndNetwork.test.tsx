@@ -96,21 +96,6 @@ describe('useCacheAndNetwork', () => {
     expect(cache.peek('k')).toBe('late')
   })
 
-  it('switches to the new key immediately, showing its cached data', async () => {
-    const cache = new QueryCache<string>()
-    await cache.fetch('b', async () => 'cached B')
-    const fetcher = vi.fn(() => new Promise<string>(() => {})) // never settles
-
-    const { result, rerender } = renderHook(({ key }) => useCacheAndNetwork(cache, key, fetcher), {
-      initialProps: { key: 'a' },
-    })
-    expect(result.current.isLoading).toBe(true)
-
-    rerender({ key: 'b' })
-
-    expect(result.current).toMatchObject({ data: 'cached B', isRefreshing: true })
-  })
-
   it('ignores a response for a key it has already moved away from', async () => {
     const cache = new QueryCache<string>()
     const slowA = createDeferred<string>()

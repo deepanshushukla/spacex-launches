@@ -46,8 +46,7 @@ const LaunchRow = memo(function LaunchRow({ launch }: { launch: Launch }) {
   return (
     <tr>
       {/* The mission name is the row header, so screen readers announce it per cell. */}
-      {/* tabIndex -1: focusable from code (see LaunchList focus handling), not a Tab stop. */}
-      <th scope="row" tabIndex={-1} data-launch-heading data-testid="launch-mission">
+      <th scope="row" data-testid="launch-mission">
         {launch.missionName ?? <span className="muted">{FALLBACK.missionName}</span>}
       </th>
       <td>{launch.rocketName ?? <span className="muted">{FALLBACK.rocketName}</span>}</td>

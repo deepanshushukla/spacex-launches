@@ -10,19 +10,15 @@ export interface CacheAndNetworkResult<T> {
 }
 
 interface State<T> {
-  key: string // the key this state belongs to
   data: T | undefined
   error: unknown
   pending: boolean
 }
 
-function initialState<T>(cache: QueryCache<T>, key: string): State<T> {
-  return { key, data: cache.peek(key), error: null, pending: true }
-}
-
-// React binding for cacheAndNetwork() for one key.
-// A request starts when the component mounts or `key` changes, never because
+// React binding for cacheAndNetwork() for one fixed key (App uses it for the
+// rocket list). A request starts when the component mounts, never because
 // `fetcher` is a new function (callers may pass an inline arrow).
+// To switch keys, remount the component with a React `key` instead.
 export function useCacheAndNetwork<T>(
   cache: QueryCache<T>,
   key: string,
@@ -30,7 +26,7 @@ export function useCacheAndNetwork<T>(
 ): CacheAndNetworkResult<T> {
   // Reading the cache in the initializer means a cache hit renders with data
   // on the very first render: no loading flash.
-  const [state, setState] = useState<State<T>>(() => initialState(cache, key))
+  const [state, setState] = useState<State<T>>(() => ({ data: cache.peek(key), error: null, pending: true }))
 
   // An Effect Event always calls the latest `fetcher` but is not an effect
   // dependency. Without it, an inline fetcher (a new function every render)
@@ -38,23 +34,19 @@ export function useCacheAndNetwork<T>(
   const runFetcher = useEffectEvent(() => fetcher())
 
   useEffect(() => {
-    // The unsubscribe function is the cleanup: after the key changes or the
-    // component unmounts, late responses for this key are ignored.
+    // The unsubscribe function is the cleanup: after unmount, a late response
+    // is ignored (it still fills the cache).
     return cacheAndNetwork(cache, key, runFetcher, {
-      onData: (data, source) => setState({ key, data, error: null, pending: source === 'cache' }),
+      onData: (data, source) => setState({ data, error: null, pending: source === 'cache' }),
       // A failed request never changes the cache, so peek() is the cached data (if any).
-      onError: (error) => setState({ key, data: cache.peek(key), error, pending: false }),
+      onError: (error) => setState({ data: cache.peek(key), error, pending: false }),
     })
   }, [cache, key])
 
-  // When the key has just changed, the effect for it hasn't run yet: show the
-  // new key's cached data straight away instead of the previous key's data.
-  const current = state.key === key ? state : initialState(cache, key)
-
   return {
-    data: current.data,
-    error: current.error,
-    isLoading: current.pending && current.data === undefined,
-    isRefreshing: current.pending && current.data !== undefined,
+    data: state.data,
+    error: state.error,
+    isLoading: state.pending && state.data === undefined,
+    isRefreshing: state.pending && state.data !== undefined,
   }
 }

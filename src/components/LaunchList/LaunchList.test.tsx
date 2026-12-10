@@ -467,64 +467,6 @@ describe('LaunchList keyboard focus and announcements', () => {
     expect(button).toHaveFocus()
   })
 
-  it('moves focus to the first new launch when Load more gives way to infinite scrolling', async () => {
-    const user = userEvent.setup()
-    stubApi()
-    render(<LaunchList rocket={null} />)
-    await waitForLaunches()
-
-    await focusLoadMore(user)
-    for (let page = 2; page <= 10; page++) {
-      await user.keyboard('{Enter}')
-      await waitFor(() => expect(shownMissions()).toHaveLength(page * 3))
-    }
-
-    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument()
-    // Launch 28 is the first of page 10, the page that last press loaded.
-    expect(screen.getAllByTestId('launch-mission')[27]).toHaveFocus()
-  })
-
-  it('moves focus to the first new launch when the last page loads', async () => {
-    const user = userEvent.setup()
-    stubApi()
-    render(<LaunchList rocket="Falcon Heavy" />)
-    await waitForLaunches()
-
-    await focusLoadMore(user)
-    await user.keyboard('{Enter}') // launches 4–6
-    await waitFor(() => expect(shownMissions()).toHaveLength(6))
-    await user.keyboard('{Enter}') // launch 7, the last one
-    await waitFor(() => expect(shownMissions()).toHaveLength(7))
-
-    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument()
-    expect(screen.getByText('WGS-12 (USSF-206)')).toHaveFocus()
-  })
-
-  it('moves focus to the first new launch after a successful Retry', async () => {
-    const user = userEvent.setup()
-    let failPage11 = true
-    stubApiWith('30', (url) => {
-      if (failPage11) {
-        failPage11 = false
-        return jsonResponse({ detail: 'down' }, 503)
-      }
-      return fixtureApi(url)
-    })
-    render(<LaunchList rocket={null} />)
-    await waitForLaunches()
-    await clickLoadMore(user, 9)
-    await waitForObserver()
-    scrollSentinelIntoView()
-    await screen.findByRole('alert')
-
-    const retry = screen.getByRole('button', { name: 'Retry' })
-    retry.focus()
-    await user.keyboard('{Enter}')
-
-    await screen.findByText('Starlink Group 17-26')
-    expect(screen.getByText('Starlink Group 17-26')).toHaveFocus()
-  })
-
   it('announces how many launches are shown after each page loads', async () => {
     const user = userEvent.setup()
     stubApi()

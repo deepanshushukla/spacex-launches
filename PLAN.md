@@ -156,19 +156,18 @@ src/
   api/rockets/rockets.ts  fetchSpaceXRocketNames(): follows `next`, dedupes + sorts names
   domain/launch.ts            UI Launch type {id, missionName, rocketName, net, netPrecision, details, thumbnailUrl} + toLaunch()
   cache/queryCache/queryCache.ts  Framework-agnostic cache: entries Map + in-flight Map; peek/fetch/clear; optional persistence (A4)
-  cache/cacheAndNetwork/cacheAndNetwork.ts  cacheAndNetwork(cache, key, fetcher, {onData, onError}) → unsubscribe fn
+  cache/cacheAndNetwork/cacheAndNetwork.ts  cacheAndNetwork(cache, key, fetcher, {onData, onError}) → unsubscribe fn (used by usePaginatedLaunches and useCacheAndNetwork)
   cache/sharedCache/sharedCache.ts  The app-wide singleton instance (+ reset for tests)
   hooks/<name>/<name>.ts + <name>.test.tsx   one folder per hook (as built):
-    useCacheAndNetwork        Single-key hook (rocket list): {data, error, isLoading, isRefreshing}
-    usePaginatedLaunches      One filter: pages + one `request` (idle | loading | failed); loadMore, retry, dedupe by id
+    useCacheAndNetwork        Fixed-key hook (rocket list): {data, error, isLoading, isRefreshing}; remount to change key
+    usePaginatedLaunches      One filter: useState for pages, loading, failed, refreshFailed; loadPage → cacheAndNetwork(); refs block double requests and ignore late responses after unmount; loadMore, retry, dedupe by id
     useInfiniteScroll         IntersectionObserver on a sentinel ref, enabled flag, disconnect on cleanup
     useMediaQuery             matchMedia subscription (Q30)
-    useFocusNewLaunch         Moves focus to the first new launch when the pressed button disappears
     useRocketFromUrl          Selected rocket ⇄ `?rocket=` (replaceState); unknown rocket → All Rockets (A5)
   utils/formatLaunchDate/formatLaunchDate.ts  Intl-based formatter honoring net_precision
   components/<Name>/<Name>.tsx + <Name>.test.tsx   one folder per component (as built):
     RocketFilter              Labelled native <select> with All Rockets + fetched names
-    LaunchList                Chooses table vs cards; renders states, LoadMore; focus + live region
+    LaunchList                Chooses table vs cards; renders states, LoadMore; live region
     LaunchTable               Semantic <table> with <caption>, <th scope="col">
     LaunchCards               <ul> of <article> cards for mobile
     LaunchDate                <time> with precision-aware text
@@ -242,7 +241,7 @@ App-level integration tests through `mockFetch`, filling any SPEC §8 gaps; one 
 Tests: SPEC §8 checklist all mapped to a named test (I'll include the mapping table in the PR/README).
 
 **Phase 9 — Performance, accessibility, review** ✅ done (1560458) (`fix:`/`refactor:`)
-`React.memo` rows keyed by `id`, stable callbacks, image dimensions, focus management after Load More, aria-live
+`React.memo` rows keyed by `id`, stable callbacks, image dimensions, focus management after Load More (later removed for simplicity), aria-live
 announcements, README with architecture + trade-offs + decisions log. Run code review.
 Tests: re-render count test for rows on append; full suite + E2E + build.
 
