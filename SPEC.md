@@ -10,26 +10,20 @@ The application must support:
 - Infinite scrolling.
 - In-memory caching that mimics Apollo's `cache-and-network` fetch policy.
 
-## Amendment A1 — fetch in batches of 30, display in pages of 3 (2026-12-10)
+## Amendments (2026-12-10)
 
-**Reason.** The production API allows 15 anonymous requests per hour. We checked
-`GET /2.3.0/api-throttle/`: `your_request_limit: 15`, `limit_frequency_secs: 3600`.
-With `limit=3`, reaching page 11 takes 11 launch requests plus 1 rocket-list request,
-which is close to the hourly limit. Each refresh of a cached page uses another
-request. A reviewer would hit HTTP 429 within one session.
+Changes agreed after the original spec. Affected lines are marked with the amendment number.
 
-**Change.** We separate the size of an API request from the size of a UI page:
-- **API batch** = one network request with `limit=30`.
-- **UI page** = 3 records shown on screen.
-- One batch holds exactly 10 UI pages. Pages 1–10 (the manual Load More range) come
-  from the first request. Page 11, where infinite scrolling starts, is the first page
-  that needs a second request.
-
-Example: browsing All Rockets to page 20 takes 2 launch requests + 1 rocket-list
-request, compared with 21 at `limit=3`.
-
-The amended lines below are marked **[A1]**. The original text is struck through so
-the change can be traced back.
+- **A1 — withdrawn.** For a while the app fetched 30 launches per request and showed
+  them 3 at a time, to stay under the production API's 15-requests-per-hour anonymous
+  limit. It was withdrawn the same day in favour of the original design below (3
+  launches per request), which is simpler and did not hit the limit in practice.
+- **A2 — Expandable details.** The Details text is clamped to 3 lines. When it is cut
+  off, a **Show more** control reveals the full text and **Show less** clamps it again.
+  The control is keyboard-accessible and tells screen readers which launch it belongs to.
+- **A3 — Breakpoints.** Mobile (card layout) is below 768px wide, so phones use cards
+  in portrait and landscape. Tablet is 768–1023px and desktop 1024px and up, both
+  using the table.
 
 ## 1. API Integration
 
@@ -42,10 +36,10 @@ Endpoint:
 GET /launches/
 
 Use the following initial query parameters:
-- ~~`limit=3`~~ **[A1]** `limit=30`
+- `limit=3`
 - `rocket__configuration__manufacturer__name=SpaceX`
 
-Use the API's `next` URL to retrieve subsequent ~~pages~~ **[A1]** batches.
+Use the API's `next` URL to retrieve subsequent pages.
 
 Do not manually calculate offsets when the API provides a `next` URL.
 
@@ -92,21 +86,18 @@ Requirements:
 - Display a fallback when optional data is missing.
 - Display the patch image using `image.thumbnail_url`.
 - Handle missing or invalid images gracefully.
+- **[A2]** Clamp Details to 3 lines; when cut off, offer Show more / Show less.
 - Use the launch `id` as the unique record identifier.
 
 ## 3. Pagination and Incremental Loading
 
-~~Fetch exactly 3 records per API page.~~
-**[A1]** Fetch 30 records per API batch and display 3 records per UI page.
-"Page" below means a UI page of 3 records. When the next UI page isn't fully in
-memory and `next` is not null, fetch the next batch.
+Fetch exactly 3 records per API page.
 
 Expected behaviour:
 
-1. Initially fetch ~~page 1~~ **[A1]** the first batch automatically and display page 1.
+1. Initially fetch page 1 automatically.
 2. Display a Load More button below the table.
-3. Each click ~~loads the next page and appends its records~~ **[A1]** appends the next
-   3 records from memory. For pages 2–10 this makes no network request.
+3. Each click loads the next page and appends its records.
 4. Continue manual loading through page 10.
 5. Starting with page 11, use infinite scrolling to load additional records automatically.
 6. Continue infinite scrolling until the API's `next` property is null.
@@ -138,8 +129,7 @@ Expected behaviour:
 4. Update the cache after a successful response.
 5. Update the UI when fresh data arrives.
 6. Keep cached results available if a refresh fails.
-7. Use separate cache entries for different filters and ~~pages~~ **[A1]** API batches
-   (the cache stores API responses; UI pages are slices of them).
+7. Use separate cache entries for different filters and pages.
 8. Support concurrent identical requests without unnecessary duplicate network calls.
 9. Preserve previously loaded pages when appending new pages.
 
@@ -174,6 +164,7 @@ Tablet:
 
 Mobile:
 - Use a card/list layout instead of forcing a wide table.
+- **[A3]** Mobile is below 768px wide (portrait and landscape phones); tablet is 768–1023px.
 
 Ensure the dropdown, images, loading indicators and pagination controls work at all supported screen sizes.
 
@@ -198,15 +189,13 @@ Cover the following areas:
 - Fresh network data updates the cache.
 - Failed refresh retains cached data.
 - Different filters create different cache entries.
-- Different ~~pagination pages~~ **[A1]** API batches create different cache entries.
+- Different pagination pages create different cache entries.
 - Concurrent identical requests are deduplicated.
 
 ### Pagination
 - Initial page loading.
 - Loading additional pages.
 - Transition from page 10 to page 11.
-- **[A1]** Pages 2–10 are served from the first batch with no extra network request.
-- **[A1]** Page 11 triggers exactly one request for the second batch.
 - Infinite scrolling.
 - End of available results.
 - Duplicate request prevention.

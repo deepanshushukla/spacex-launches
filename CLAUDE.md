@@ -20,12 +20,14 @@ it; it uses mocked routes with fixtures, never the live API).
   so a test that forgets to mock fetch fails instead of calling a real API.
 
 ## Fixtures (`/fixtures`)
-Captured from lldev with `limit=30&rocket__configuration__manufacturer__name=SpaceX`
-(SPEC amendment A1). Don't edit captured files by hand.
-- `launches-spacex-p1.json`, `launches-spacex-p2.json`: All Rockets, batches 1–2
-  (30 rows each, 194 total, no shared ids).
-- `launches-falcon-heavy.json`: rocket filter, 7 rows, `next: null` (end of results).
-- `launches-starship.json`: a second filter, 7 rows, `next: null`.
+Captured from lldev with `limit=30&rocket__configuration__manufacturer__name=SpaceX`.
+Don't edit captured files by hand. The app requests 3 launches per page, so tests
+never serve these files whole: the fake API (`test/fixtureApi.ts`, and its twin in
+`e2e/launches.spec.ts`) pages through them 3 at a time with real `next` URLs.
+- `launches-spacex-p1.json`, `launches-spacex-p2.json`: All Rockets; together
+  60 launches (20 pages of 3), no shared ids.
+- `launches-falcon-heavy.json`: rocket filter, 7 launches (pages of 3, 3, 1).
+- `launches-starship.json`: a second filter, 7 launches.
 - `launches-empty.json`: real empty result (Falcon 1).
 - `launcher-configurations-spacex.json`: 13 configs, 6 distinct names.
 - `launches-missing-fields.json`: the only HAND-MADE fixture (null mission,

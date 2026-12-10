@@ -3,7 +3,10 @@
 React + TypeScript app that lists SpaceX launches from Launch Library 2 (v2.3.0),
 with a rocket filter, Load More for pages 1–10, infinite scrolling from page 11,
 and a hand-written `cache-and-network` cache. See [SPEC.md](SPEC.md) (including
-amendment A1: fetch batches of 30, show pages of 3) and [PLAN.md](PLAN.md).
+its amendments) and [PLAN.md](PLAN.md).
+
+New to the project, or not a developer? Start with the plain-language guide:
+[docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md).
 
 ## Commands
 
@@ -15,9 +18,11 @@ amendment A1: fetch batches of 30, show pages of 3) and [PLAN.md](PLAN.md).
 | `npm run build` | Type-check and production build (`.env.production` → `ll.thespacedevs.com`) |
 | `npm run lint` | ESLint |
 
-No test calls a real API. Vitest stubs `fetch` with fixtures from `/fixtures`, and
-`.env.test` points at `https://ll.test.invalid`, a host that never resolves.
-Playwright intercepts every non-localhost request and answers from the same fixtures.
+No test calls a real API. Vitest stubs `fetch` with a fake API built on the fixtures
+in `/fixtures`, and `.env.test` points at `https://ll.test.invalid`, a host that
+never resolves. Playwright intercepts every non-localhost request and answers from
+the same fixtures. Both fakes page through the data 3 launches at a time with real
+`next` URLs, like the real API.
 
 ## Architecture
 
@@ -27,7 +32,7 @@ src/
   domain/      UI-shaped types                 launch.ts (Launch, toLaunch: nested API → flat, null-safe)
   cache/       cache-and-network, no React     queryCache.ts, cacheAndNetwork.ts, cacheKey.ts, sharedCache.ts
   hooks/       React bindings                  useCacheAndNetwork, usePaginatedLaunches, useInfiniteScroll, useMediaQuery
-  components/  UI                              LaunchList → LaunchTable | LaunchCards → rows (memo) → LaunchDate, PatchImage
+  components/  UI                              LaunchList → LaunchTable | LaunchCards → rows (memo) → LaunchDate, PatchImage, ExpandableText
   utils/       pure helpers                    formatLaunchDate, errorMessage
 ```
 
@@ -36,70 +41,65 @@ How a page of launches gets on screen:
 ```
 App ─ RocketFilter ◄─ useCacheAndNetwork(rocketNamesCache, fetchSpaceXRocketNames)
  └─ <LaunchList key={rocket}>                 a new rocket remounts the list: rows and pagination reset
-      ├─ usePaginatedLaunches(rocket)
-      │    └─ cacheAndNetwork(launchBatchCache, key = normalised URL, fetchLaunchBatch)
-      │         1. cached batch? deliver it synchronously
+      ├─ usePaginatedLaunches(rocket)          page 1 on mount; loadMore() requests the API's `next` URL
+      │    └─ cacheAndNetwork(launchPageCache, key = normalised URL, fetchLaunchPage)
+      │         1. cached page? deliver it synchronously
       │         2. always refetch (identical in-flight requests share one fetch)
       │         3. success → update cache + UI; failure → report, keep cached rows
       ├─ useInfiniteScroll  (sentinel after the last row, from page 10 onward)
-      └─ useMediaQuery      (< 640px → cards, otherwise table)
+      └─ useMediaQuery      (< 768px → cards, otherwise table)
 ```
 
-- **Batches and pages (SPEC amendment A1).** The API is asked for 30 launches per
-  request; the UI reveals 3 per page. Pages 1–10 come from the first request, so
-  the second request happens exactly at the page 10 → 11 boundary where infinite
-  scrolling starts. The production API allows 15 anonymous requests per hour, and
-  this cuts requests about tenfold.
+- **Pages.** One page is one API response of 3 launches (`limit=3`), as SPEC §3 asks.
+  Page 1 loads on mount, each Load More (pages 2–10) or scroll to the end (page 11
+  onward) requests the API's `next` URL, and loading stops when `next` is null.
 - **Cache keys** are request URLs with sorted query parameters. The URL already
-  contains the rocket filter, batch size and offset, so different filters and
-  pages get different entries. Sorting makes the URL we build and the API's `next`
-  URL agree.
+  contains the rocket filter, `limit` and offset, so different filters and pages
+  get different entries. Sorting makes the URL we build and the API's `next` URL agree.
 - **Stale responses** cannot overwrite newer results: changing the rocket remounts
   `LaunchList`, and unmounting unsubscribes every request of the old filter.
   A request still completes and fills the cache for the next reader.
 - **Duplicate requests** are blocked three ways: each list skips URLs it already
-  requested, the observer is off while a batch loads, and the cache shares
-  identical in-flight requests (this also makes Strict Mode's double mount send one
-  request).
+  requested, Load More and the scroll observer are inactive while a page loads,
+  and the cache shares identical in-flight requests (this also makes Strict Mode's
+  double mount send one request).
 
 ## Trade-offs and known limitations
 
-- **First load is heavy.** A 30-launch batch in the API's normal mode is ≈ 400 KB
-  (list mode would be smaller but omits `mission`). On lldev this took 5–8 s.
-  Accepted in exchange for the request budget.
-- **No prefetching.** Batch 2 is requested only when page 11 is needed, so a spinner
-  shows briefly there; prefetching would spend rate-limited requests the user may
-  never need.
+- **One request per page on a rate-limited API.** Production allows 15 anonymous
+  requests per hour; every page (and every refresh of a cached page) is a request,
+  so heavy browsing can reach HTTP 429, which the app explains with a Retry button.
+  Amendment A1 (fetch 30, show 3) avoided this but was withdrawn as unnecessary
+  complexity.
+- **No prefetching.** A page is requested only when needed, so a short spinner shows
+  on each Load More; prefetching would spend requests on pages nobody sees.
 - **Offset pagination + background refresh.** If launches shift between requests,
-  a batch can overlap its neighbour (handled: rows are deduplicated by `id`) or
-  skip a launch (not detectable with offset pagination).
+  a page can overlap its neighbour (handled: rows are deduplicated by `id`) or skip
+  a launch (not detectable with offset pagination).
 - **Cache never expires** and every read refreshes, as the spec asks. A short
   freshness window would save requests when flipping between filters.
 - **Layout switch in JavaScript** (`matchMedia`) rather than CSS only, so unit tests
-  can check it; Playwright checks the real CSS at 375, 700 and 1280 px.
+  can check it; Playwright checks the real CSS at 375, 768 and 1280 px.
 - **Rocket list failure has no Retry.** "All Rockets" still works; reload to retry.
-- **Load More's loading state is nearly unreachable** since pages 1–10 always come
-  from the first batch; it is kept as a safeguard for when deduplication leaves
-  fewer than 30 launches.
 
 ## Decision log
 
 Decisions the spec does not settle, made during implementation (see PLAN.md §1
-for the original questions and defaults):
+for every question and its answer):
 
 | Area | Decision |
 |---|---|
-| API | Batches of 30, pages of 3 (amendment A1). API's default order. Normal response mode. Hand-written runtime guards, no schema library. |
+| API | 3 launches per request (`limit=3`), following the API's `next` URL. API's default order. Normal response mode. Hand-written runtime guards, no schema library. |
 | Environments | `VITE_API_BASE_URL`: lldev in development, `ll.thespacedevs.com` in production, unresolvable `ll.test.invalid` in tests. |
 | Errors | One `ApiError` with a `kind`; separate copy for 429, 5xx and network; Retry button, no automatic retry. A cancelled request is not an error. |
 | Rocket filter | One option per configuration name (13 configurations → 6 names), retired rockets included, A–Z after "All Rockets". Follow `next` with `limit=100`. |
-| Pagination | Filter change = remount via `key`. Re-selecting a filter starts at page 1 from its cached first batch. Refreshed batches replace old ones in place; first occurrence of an `id` wins. |
+| Pagination | Filter change = remount via `key`. Re-selecting a filter starts at page 1 from its cached page 1. Refreshed pages replace old ones in place; first occurrence of an `id` wins. |
 | Infinite scroll | Load More for pages 1–10; the sentinel takes over once page 10 is shown, with a 200 px preload margin. No fallback button. No end-of-list message. |
 | Cache | One typed `QueryCache` per value type. A subscriber leaving never cancels a shared request. Results of requests started before `clear()` are dropped. |
-| UI | Dates in the user's locale and time zone, with the zone shown; detail follows `net_precision`. Fallbacks: "Unknown mission", "—", "Date TBD", "No details available.", placeholder image. Details clamped to 3 lines. Cards below 640 px; table scrolls sideways inside its own region below 760 px. |
-| Accessibility | Native `<select>` and `<button>`s; Load More uses `aria-disabled` while busy so it keeps focus; mission name is the row header; a live region announces "Showing N launches."; focus moves to the first new launch when the pressed button disappears. |
+| UI | Dates in the user's locale and time zone, with the zone shown; detail follows `net_precision`. Fallbacks: "Unknown mission", "—", "Date TBD", "No details available.", placeholder image. Details clamped to 3 lines with Show more / Show less when cut off (amendment A2). Cards below 768 px (amendment A3); the table fits from 768 px. |
+| Accessibility | Native `<select>` and `<button>`s; Load More uses `aria-disabled` while busy so it keeps focus; mission name is the row header; "Show more details for <mission>" names its launch; a live region announces "Showing N launches."; focus moves to the first new launch when the pressed button disappears. |
 | Performance | Rows and cards are memoised; launch objects keep their identity across renders, so appending renders only the new rows. |
-| Tests | Fixtures captured from lldev; no live API in any test. Keyboard selection in Playwright uses type-ahead because arrow-key behaviour on a native `<select>` differs per OS. |
+| Tests | Fixtures captured from lldev; the fake APIs page through them. No live API in any test. Keyboard selection in Playwright uses type-ahead because arrow-key behaviour on a native `<select>` differs per OS. |
 
 ## SPEC §8 test coverage
 
@@ -134,13 +134,13 @@ unless they start with `e2e/`.
 
 | SPEC item | Test |
 |---|---|
-| Initial page loading | `components/LaunchList.test.tsx` › fetches the first batch automatically and shows the first 3 launches |
-| Loading additional pages | `components/LaunchList.test.tsx` › Load more appends the next 3 launches from memory, without a network request; serves pages 2–10 from the first batch: 30 launches, still one request |
+| Initial page loading | `components/LaunchList.test.tsx` › fetches page 1 (3 launches) automatically |
+| Loading additional pages | `components/LaunchList.test.tsx` › Load more requests the API's next URL verbatim and appends that page; loads pages 2–10 with one request per Load more, keeping earlier rows |
 | Transition from page 10 to page 11 | `components/LaunchList.test.tsx` › replaces Load more with infinite scrolling once page 10 is shown; page 11 loads when the sentinel scrolls into view, with exactly one request; `e2e/launches.spec.ts` › browse: table, Load More to page 10, infinite scroll from page 11, then filter |
-| Infinite scrolling | `hooks/useInfiniteScroll.test.tsx` (8 tests); `components/LaunchList.test.tsx` › pages 12–20 come from batch 2 in memory: no further requests |
-| End of available results | `components/LaunchList.test.tsx` › hides Load more once every launch is shown and next is null (7 launches → 3, 3, 1); stops when every launch is shown and next is null |
-| Duplicate request prevention | `components/LaunchList.test.tsx` › stops observing while a batch loads, so repeated scrolling sends no duplicate request; makes one request under Strict Mode double mounting |
-| Duplicate record prevention | `components/LaunchList.test.tsx` › shows a launch only once when it appears in two batches |
+| Infinite scrolling | `hooks/useInfiniteScroll.test.tsx` (8 tests); `components/LaunchList.test.tsx` › keeps loading one page per scroll until next is null, then stops observing |
+| End of available results | `components/LaunchList.test.tsx` › hides Load more when next is null (7 launches → pages of 3, 3, 1); keeps loading one page per scroll until next is null, then stops observing |
+| Duplicate request prevention | `components/LaunchList.test.tsx` › ignores Load more clicks while the next page is loading; stops observing while a page loads, so repeated scrolling sends no duplicate request; makes one request under Strict Mode double mounting |
+| Duplicate record prevention | `components/LaunchList.test.tsx` › shows a launch only once when it appears on two pages |
 
 ### Filtering
 
@@ -157,9 +157,16 @@ unless they start with `e2e/`.
 
 | SPEC item | Test |
 |---|---|
-| Loading state | `components/LaunchList.test.tsx` › fetches the first batch automatically and shows the first 3 launches (asserts "Loading launches"); `App.test.tsx` › fills the rocket dropdown … (asserts "Loading rockets…") |
-| Error state | `components/LaunchList.test.tsx` › explains an HTTP 429 / 503 on the first load; explains a network failure on the first load; shows an error with Retry when the first batch fails, and Retry loads it; `e2e/launches.spec.ts` › rate limited: explains HTTP 429, then Retry recovers |
+| Loading state | `components/LaunchList.test.tsx` › fetches page 1 (3 launches) automatically (asserts "Loading launches"); ignores Load more clicks while the next page is loading (asserts "Loading more launches"); `App.test.tsx` › fills the rocket dropdown … (asserts "Loading rockets…") |
+| Error state | `components/LaunchList.test.tsx` › explains an HTTP 429 / 503 on the first load; explains a network failure on the first load; shows an error with Retry when page 1 fails, and Retry loads it; `e2e/launches.spec.ts` › rate limited: explains HTTP 429, then Retry recovers |
 | Empty state | `components/LaunchList.test.tsx` › shows an empty message when the filter has no launches; uses a different empty message for All Rockets |
 | Missing image fallback | `components/PatchImage.test.tsx` › shows a placeholder when there is no image URL; swaps to the placeholder when the image fails to load; `App.test.tsx` › renders fallbacks when the API omits mission, rocket, image, details and date; `e2e/launches.spec.ts` › a broken patch image falls back to the placeholder |
-| Responsive layouts | `components/LaunchList.test.tsx` › shows a table on desktop; shows cards instead of a table on mobile; keeps the revealed launches when the layout changes size; `e2e/launches.spec.ts` › tablet: table scrolls sideways inside its own region, not the page; mobile: cards instead of a table … |
-| Keyboard accessibility | `components/RocketFilter.test.tsx` › is reachable with the Tab key and has a visible label; `components/LaunchList.test.tsx` › Load more works from the keyboard (Tab to it, then Enter or Space); `e2e/launches.spec.ts` › keyboard only: choose a rocket by typing its name and load more with Enter |
+| Responsive layouts | `components/LaunchList.test.tsx` › shows a table on desktop; shows cards instead of a table on a 375px-wide phone screen; shows the table from 768px (tablet); keeps the loaded launches when the layout changes size; `e2e/launches.spec.ts` › tablet: table fits: neither the page nor the table scrolls sideways; mobile: cards instead of a table … |
+| Keyboard accessibility | `components/RocketFilter.test.tsx` › is reachable with the Tab key and has a visible label; `components/LaunchList.test.tsx` › Load more works from the keyboard (Tab to it, then Enter or Space); `components/ExpandableText.test.tsx` › works from the keyboard; `e2e/launches.spec.ts` › keyboard only: choose a rocket by typing its name and load more with Enter |
+
+### Amendment A2 (expandable details)
+
+| Requirement | Test |
+|---|---|
+| Toggle only when text is cut off | `components/ExpandableText.test.tsx` › shows short text without a toggle; offers "Show more" when the text is cut off, naming the launch for screen readers; `e2e/launches.spec.ts` › long details are clamped with Show more / Show less; short details have no toggle |
+| Show more / Show less | `components/ExpandableText.test.tsx` › shows the full text on "Show more" and collapses again on "Show less"; points the toggle at the text it controls |
