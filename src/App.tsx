@@ -1,20 +1,21 @@
-import { useState } from 'react'
 import './App.css'
-import { buildRocketConfigsUrl, fetchSpaceXRocketNames } from './api/rockets'
-import { cacheKeyFromUrl } from './cache/cacheKey'
-import { rocketNamesCache } from './cache/sharedCache'
-import { LaunchList } from './components/LaunchList'
-import { RocketFilter } from './components/RocketFilter'
-import { StatusMessage } from './components/StatusMessage'
-import { useCacheAndNetwork } from './hooks/useCacheAndNetwork'
+import { buildRocketConfigsUrl, fetchSpaceXRocketNames } from './api/rockets/rockets'
+import { cacheKeyFromUrl } from './cache/cacheKey/cacheKey'
+import { rocketNamesCache } from './cache/sharedCache/sharedCache'
+import { LaunchList } from './components/LaunchList/LaunchList'
+import { RocketFilter } from './components/RocketFilter/RocketFilter'
+import { StatusMessage } from './components/StatusMessage/StatusMessage'
+import { useCacheAndNetwork } from './hooks/useCacheAndNetwork/useCacheAndNetwork'
+import { useRocketFromUrl } from './hooks/useRocketFromUrl/useRocketFromUrl'
 
 const ROCKET_NAMES_KEY = cacheKeyFromUrl(buildRocketConfigsUrl())
 // React key for the All Rockets list. Rocket names are never empty, so this can't collide.
 const ALL_ROCKETS_KEY = ''
 
 function App() {
-  const [selectedRocket, setSelectedRocket] = useState<string | null>(null)
   const rockets = useCacheAndNetwork(rocketNamesCache, ROCKET_NAMES_KEY, fetchSpaceXRocketNames)
+  // The selected rocket is kept in the URL (?rocket=…), so a filtered view can be shared.
+  const [selectedRocket, setSelectedRocket] = useRocketFromUrl(rockets.data)
 
   return (
     <main className="app">

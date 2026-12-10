@@ -136,6 +136,7 @@ describe('App infinite scrolling and filters', () => {
       await user.click(screen.getByRole('button', { name: 'Load more' }))
       await waitFor(() => expect(shownMissions()).toHaveLength(page * 3))
     }
+    await waitFor(() => expect(activeObservers()).toHaveLength(1)) // observer connected for page 11
     scrollSentinelIntoView()
     await screen.findByText('Starlink Group 17-26') // page 11 is showing
     const oldObservers = allObservers().filter((observer) => !observer.disconnected)
@@ -200,5 +201,44 @@ describe('App integration: API response to screen', () => {
     // Launch 3: no description and no date.
     expect(noDetailsOrDate).toHaveTextContent('No details available.')
     expect(noDetailsOrDate).toHaveTextContent('Date TBD')
+  })
+})
+
+describe('App rocket filter in the URL', () => {
+
+  it('a shared link (?rocket=Starship) opens with that rocket selected and its launches', async () => {
+    window.history.replaceState(null, '', '/?rocket=Starship')
+    const fetchMock = stubApi()
+    render(<App />)
+
+    expect(await screen.findByText('Flight 12')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Rocket' })).toHaveDisplayValue('Starship')
+    // Only Starship launches were requested: no wasted All Rockets request first.
+    expect(launchRequests(fetchMock).map((url) => url.searchParams.get('rocket__configuration__name'))).toEqual([
+      'Starship',
+    ])
+  })
+
+  it('selecting a rocket puts it in the URL, and All Rockets removes it', async () => {
+    const user = userEvent.setup()
+    stubApi()
+    await renderAppWithRockets()
+    const select = screen.getByRole('combobox', { name: 'Rocket' })
+
+    await user.selectOptions(select, 'Falcon Heavy')
+    expect(window.location.search).toBe('?rocket=Falcon+Heavy')
+
+    await user.selectOptions(select, 'All Rockets')
+    expect(window.location.search).toBe('')
+  })
+
+  it('a link naming an unknown rocket falls back to All Rockets once the rocket list loads', async () => {
+    window.history.replaceState(null, '', '/?rocket=Nope')
+    stubApi()
+    render(<App />)
+
+    await screen.findByText('NROL-77') // All Rockets, page 1
+    expect(screen.getByRole('combobox', { name: 'Rocket' })).toHaveDisplayValue('All Rockets')
+    expect(window.location.search).toBe('')
   })
 })

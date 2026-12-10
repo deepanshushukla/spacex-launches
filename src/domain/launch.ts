@@ -1,4 +1,4 @@
-import type { ApiLaunch } from '../api/types'
+import type { ApiLaunch } from '../api/types/types'
 
 // What the UI renders. Every optional value is `string | null`, so components
 // only ever check for null and never dig through nested API objects.
@@ -10,6 +10,22 @@ export interface Launch {
   netPrecision: string | null // e.g. "Second", "Day", "Month"
   details: string | null
   thumbnailUrl: string | null
+}
+
+const OPTIONAL_TEXT_FIELDS = ['missionName', 'rocketName', 'net', 'netPrecision', 'details', 'thumbnailUrl'] as const
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+// True when `value` has exactly the Launch shape. Used for data read back from
+// storage (SPEC amendment A4), which may come from an older version of the app.
+export function isLaunch(value: unknown): value is Launch {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    OPTIONAL_TEXT_FIELDS.every((field) => field in value && (value[field] === null || typeof value[field] === 'string'))
+  )
 }
 
 // Accepts `unknown` on purpose: the API types are a promise, not a guarantee.

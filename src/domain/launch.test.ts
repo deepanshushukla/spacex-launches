@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import type { ApiLaunch } from '../api/types'
+import type { ApiLaunch } from '../api/types/types'
 import { toLaunch } from './launch'
 
 const complete: ApiLaunch = {

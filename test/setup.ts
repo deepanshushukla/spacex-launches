@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
 import { afterEach } from 'vitest'
-import { clearSharedCaches } from '../src/cache/sharedCache'
+import { clearSharedCaches } from '../src/cache/sharedCache/sharedCache'
 import { installIntersectionObserver, resetIntersectionObservers } from './intersectionObserver'
 import { installMatchMedia, resetViewport } from './matchMedia'
 
@@ -22,5 +22,7 @@ afterEach(() => {
   if (hasDom) {
     resetViewport()
     resetIntersectionObservers()
+    // The selected rocket lives in the URL (?rocket=…); start every test from a clean URL.
+    window.history.replaceState(null, '', '/')
   }
 })

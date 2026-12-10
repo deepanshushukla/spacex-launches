@@ -273,8 +273,10 @@
   margin: 0;
 }
 
-/* 1px marker after the last row, watched by IntersectionObserver for infinite scrolling. */
+/* 1px marker after the last row, watched by IntersectionObserver for infinite scrolling.
+   Full width: the footer centres its items, which would otherwise shrink it to nothing. */
 .scroll-sentinel {
+  width: 100%;
   height: 1px;
 }
 

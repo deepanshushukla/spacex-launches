@@ -207,6 +207,25 @@ test.describe('desktop (1280 × 900)', () => {
     await expect(page.getByRole('img', { name: 'Starlink Group 15-11 patch' })).toBeVisible()
   })
 
+  test('the rocket filter is in the URL: a shared link opens filtered, and selecting updates the URL', async ({ page }) => {
+    const api = await mockApi(page)
+    await page.goto('/?rocket=Falcon%20Heavy')
+
+    await expect(page.getByRole('combobox', { name: 'Rocket' })).toHaveValue('Falcon Heavy')
+    await expect(missions(page).first()).toHaveText('ViaSat-3 F3 (ViaSat-3 Asia-Pacific)')
+    // The very first launches request was already for Falcon Heavy.
+    expect(api.launchRequests[0]?.searchParams.get('rocket__configuration__name')).toBe('Falcon Heavy')
+
+    await page.getByRole('combobox', { name: 'Rocket' }).selectOption('Starship')
+    await expect(missions(page).first()).toHaveText('Flight 12')
+    expect(new URL(page.url()).searchParams.get('rocket')).toBe('Starship')
+
+    // Reloading the (shareable) URL keeps the filter.
+    await page.reload()
+    await expect(page.getByRole('combobox', { name: 'Rocket' })).toHaveValue('Starship')
+    await expect(missions(page).first()).toHaveText('Flight 12')
+  })
+
   test('rate limited: explains HTTP 429, then Retry recovers', async ({ page }) => {
     let rateLimited = true
     await mockApi(page, (url) => {

@@ -1,13 +1,13 @@
 import { render } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Launch } from '../domain/launch'
-import { formatLaunchDate } from '../utils/formatLaunchDate'
-import { LaunchCards } from './LaunchCards'
-import { LaunchTable } from './LaunchTable'
+import { formatLaunchDate } from '../utils/formatLaunchDate/formatLaunchDate'
+import { LaunchCards } from './LaunchCards/LaunchCards'
+import { LaunchTable } from './LaunchTable/LaunchTable'
 
 // formatLaunchDate runs once per rendered row, so counting its calls counts row renders.
-vi.mock('../utils/formatLaunchDate', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../utils/formatLaunchDate')>()
+vi.mock('../utils/formatLaunchDate/formatLaunchDate', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../utils/formatLaunchDate/formatLaunchDate')>()
   return { formatLaunchDate: vi.fn(actual.formatLaunchDate) }
 })
 const rowRenders = vi.mocked(formatLaunchDate)

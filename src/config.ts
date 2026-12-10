@@ -13,3 +13,8 @@ export const PAGE_SIZE = 3
 export const MANUAL_PAGE_LIMIT = 10
 
 export const MANUFACTURER = 'SpaceX'
+
+// SPEC amendment A4: when VITE_PERSIST_LAUNCH_CACHE=true, loaded launch pages are
+// also saved to localStorage, so a reload shows them at once (then refreshes them).
+// Off by default: the spec's cache lives for the app session only.
+export const PERSIST_LAUNCH_CACHE = import.meta.env.VITE_PERSIST_LAUNCH_CACHE === 'true'
