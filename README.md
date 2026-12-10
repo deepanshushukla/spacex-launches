@@ -8,6 +8,18 @@ its amendments) and [PLAN.md](PLAN.md).
 New to the project, or not a developer? Start with the plain-language guide:
 [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md).
 
+## Setup
+
+Requires Node.js 22.12 or newer (Vitest's minimum).
+
+```sh
+npm ci                                # install exact versions from package-lock.json
+npx playwright install chromium       # one-time: the browser the E2E test runs in
+npm run dev                           # open the URL Vite prints
+```
+
+No API key is needed. The `.env.*` files are committed and only hold public API URLs.
+
 ## Commands
 
 | Command | What it does |
