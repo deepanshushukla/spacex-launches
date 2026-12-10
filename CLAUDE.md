@@ -16,6 +16,8 @@ it; it uses mocked routes with fixtures, never the live API).
 - Development (`.env.development`) uses `https://lldev.thespacedevs.com/2.3.0`.
 - Production (`.env.production`) uses `https://ll.thespacedevs.com/2.3.0` (SPEC.md).
   Prod allows ~15 anonymous req/hour, so never point dev or tests at it.
+- `VITE_PERSIST_LAUNCH_CACHE=true` (any env file) also saves launch pages to
+  localStorage (SPEC amendment A4). Leave it off in `.env.test`.
 - Tests (`.env.test`) use `https://ll.test.invalid/2.3.0`. `.invalid` never resolves,
   so a test that forgets to mock fetch fails instead of calling a real API.
 

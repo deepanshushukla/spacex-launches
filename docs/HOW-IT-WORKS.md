@@ -121,6 +121,12 @@ When you choose a rocket, say **Falcon Heavy**, from the dropdown:
 
 Choosing **All Rockets** goes back to every SpaceX launch, again starting at page 1.
 
+**Sharing a filtered view.** The chosen rocket is written into the page address, for
+example `…/?rocket=Falcon+Heavy`. Copy that address and send it to someone: it opens
+with Falcon Heavy already selected. If the address names a rocket that doesn't exist,
+the app quietly shows All Rockets instead. Changing the rocket doesn't clutter the
+browser's Back button history.
+
 > **Why only one "Falcon 9" in the list?** The library knows five versions of
 > Falcon 9 (v1.0, v1.1, Full Thrust, Block 4, Block 5), but they all share the
 > name "Falcon 9", and filtering by that name finds all of them. So the dropdown
@@ -146,8 +152,10 @@ A few extra rules keep it tidy and polite to the library:
   never get mixed up.
 - **No duplicate letters.** If two parts of the app ask the same question at the
   same moment, only one letter is sent and both get the reply.
-- **The notebook lasts until you close or reload the page.** Nothing is saved on
-  your computer afterwards.
+- **The notebook normally lasts until you close or reload the page.** Nothing is saved
+  on your computer afterwards. There is an optional switch (`VITE_PERSIST_LAUNCH_CACHE`)
+  that keeps the launch pages in the browser's storage instead, so after a reload they
+  appear instantly while fresh copies are fetched. It is off unless someone turns it on.
 
 ---
 
@@ -240,7 +248,7 @@ flowchart TD
 | `LaunchCards` | The cards (phone) | The same information, one card per launch |
 | `LaunchDate` | A date | Shows the date as precisely as the library knows it (minute, day, month or just year) in your local time |
 | `PatchImage` | The small picture | Loads only when scrolled near; swaps in the rocket drawing if the picture is missing or broken |
-| `LoadMoreButton` | The **Load more** button | Reveals the next 3 launches |
+| `LoadMore` | The **Load more** button, or the invisible scroll marker | Pages 1–10: a button that loads the next 3 launches. From page 10 on: an invisible marker below the last launch that loads the next page when you scroll near it |
 | `StatusMessage` | A message box | Loading (with spinner), information, or error (with Retry) |
 | `ExpandableText` | A mission description | Shows up to 3 lines; if the text is cut off, adds **Show more** to read it all and **Show less** to fold it again |
 
@@ -252,6 +260,7 @@ flowchart TD
 | `useCacheAndNetwork` | "Notebook first, then post": used for the rocket list |
 | `useInfiniteScroll` | "The lookout": watches the invisible marker below the last launch and says "load more" when you scroll near it |
 | `useMediaQuery` | "The ruler": tells the page whether the screen is phone-sized |
+| `useRocketFromUrl` | "The bookmark": keeps the chosen rocket in the page address, and reads it back from a shared link |
 
 ---
 

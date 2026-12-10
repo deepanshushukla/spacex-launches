@@ -2,7 +2,11 @@
 
 > **Status: complete.** All 9 phases are implemented and committed; every question in §1 is answered.
 > Later changes (2026-12-10): SPEC amendment A1 (batches of 30) was **withdrawn**, so the app fetches 3 launches
-> per request as originally specified; A2 added Show more / Show less for details; A3 moved the card breakpoint to 768px.
+> per request as originally specified; A2 added Show more / Show less for details; A3 moved the card breakpoint to 768px;
+> A4 added an optional persistent launch cache (`VITE_PERSIST_LAUNCH_CACHE=true`, off by default). Components, hooks,
+> api, cache and utils modules
+> each live in their own folder; LoadMore renders the button or the scroll sentinel; A5 keeps the rocket filter in
+> the URL (`?rocket=<name>`) so filtered views can be shared.
 > For a plain-language tour of the app, see [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md).
 
 ## Context
@@ -100,7 +104,9 @@ below describes what was built. Numbers are kept stable because commits and the 
     and the URL we build matches the API's `next` URL.
 23. **Does a leaving subscriber cancel a shared request?** No. It unsubscribes, and the request still completes
     and fills the cache.
-24. **Expiry or eviction?** None, the cache lives for the session (as SPEC §5 says).
+24. **Expiry or eviction?** None, the cache lives for the session (as SPEC §5 says). Optionally (A4), launch pages
+    also persist in `localStorage` behind `VITE_PERSIST_LAUNCH_CACHE=true`; saved data is validated on load and the
+    storage key is versioned (`…:v1`), so an incompatible old format is ignored rather than trusted.
 25. **Refresh fails while cached rows show?** A non-blocking `role="status"` notice: "Couldn't refresh launches.
     Showing the last loaded results."
 
@@ -142,28 +148,36 @@ src/
   App.tsx                     Owns selected rocket state; renders RocketFilter + LaunchList
   App.css                     Layout + breakpoints
   config.ts                   API_BASE_URL, PAGE_SIZE=3 (API limit = one page), MANUAL_PAGE_LIMIT=10, MANUFACTURER="SpaceX"
-  api/types.ts                Raw API interfaces (Paginated<T>, ApiLaunch, ApiLauncherConfig), nullable where the API is
-  api/errors.ts               ApiError with kind: network | rate-limit | server | http | invalid-response
-  api/http.ts                 fetchJson(url, signal?): fetch + status → ApiError mapping + JSON parse
-  api/guards.ts               Hand-written type guards for paginated launch / config payloads
-  api/launches.ts             buildFirstPageUrl(rocket|null), fetchLaunchPage(url, signal?) → LaunchPage {launches, next}
-  api/rockets.ts              fetchSpaceXRocketNames(): follows `next`, dedupes + sorts names
+  api/types/types.ts  Raw API interfaces (Paginated<T>, ApiLaunch, ApiLauncherConfig), nullable where the API is
+  api/errors/errors.ts  ApiError with kind: network | rate-limit | server | http | invalid-response
+  api/http/http.ts  fetchJson(url, signal?): fetch + status → ApiError mapping + JSON parse
+  api/guards/guards.ts  Hand-written type guards for paginated launch / config payloads
+  api/launches/launches.ts  buildFirstPageUrl(rocket|null), fetchLaunchPage(url, signal?) → LaunchPage {launches, next}
+  api/rockets/rockets.ts  fetchSpaceXRocketNames(): follows `next`, dedupes + sorts names
   domain/launch.ts            UI Launch type {id, missionName, rocketName, net, netPrecision, details, thumbnailUrl} + toLaunch()
-  cache/queryCache.ts         Framework-agnostic cache: entries Map + in-flight Map; peek/fetch/clear
-  cache/cacheAndNetwork.ts    cacheAndNetwork(cache, key, fetcher, {onData, onError}) → unsubscribe fn
-  cache/sharedCache.ts        The app-wide singleton instance (+ reset for tests)
-  hooks/useCacheAndNetwork.ts Single-key hook (rocket list): {data, error, isLoading, isRefreshing}
-  hooks/usePaginatedLaunches.ts  One filter: loaded pages; loadMore, retry, pageCount, hasMore, dedupe by id, stale-filter guard
-  hooks/useInfiniteScroll.ts  IntersectionObserver on a sentinel ref, enabled flag, disconnect on cleanup
-  hooks/useMediaQuery.ts      matchMedia subscription (Q30)
-  utils/formatLaunchDate.ts   Intl-based formatter honoring net_precision
-  components/RocketFilter.tsx Labelled native <select> with All Rockets + fetched names
-  components/LaunchList.tsx   Chooses table vs cards; renders states, Load More, sentinel
-  components/LaunchTable.tsx  Semantic <table> with <caption>, <th scope="col">
-  components/LaunchCards.tsx  <ul> of <article> cards for mobile
-  components/PatchImage.tsx   <img loading="lazy"> with onError → placeholder, sized to avoid layout shift
-  components/StatusMessage.tsx  Loading (role=status) / error (role=alert) / empty, optional Retry
-  components/LoadMoreButton.tsx  Button with busy/disabled states
+  cache/queryCache/queryCache.ts  Framework-agnostic cache: entries Map + in-flight Map; peek/fetch/clear; optional persistence (A4)
+  cache/cacheAndNetwork/cacheAndNetwork.ts  cacheAndNetwork(cache, key, fetcher, {onData, onError}) → unsubscribe fn
+  cache/sharedCache/sharedCache.ts  The app-wide singleton instance (+ reset for tests)
+  hooks/<name>/<name>.ts + <name>.test.tsx   one folder per hook (as built):
+    useCacheAndNetwork        Single-key hook (rocket list): {data, error, isLoading, isRefreshing}
+    usePaginatedLaunches      One filter: pages + one `request` (idle | loading | failed); loadMore, retry, dedupe by id
+    useInfiniteScroll         IntersectionObserver on a sentinel ref, enabled flag, disconnect on cleanup
+    useMediaQuery             matchMedia subscription (Q30)
+    useFocusNewLaunch         Moves focus to the first new launch when the pressed button disappears
+    useRocketFromUrl          Selected rocket ⇄ `?rocket=` (replaceState); unknown rocket → All Rockets (A5)
+  utils/formatLaunchDate/formatLaunchDate.ts  Intl-based formatter honoring net_precision
+  components/<Name>/<Name>.tsx + <Name>.test.tsx   one folder per component (as built):
+    RocketFilter              Labelled native <select> with All Rockets + fetched names
+    LaunchList                Chooses table vs cards; renders states, LoadMore; focus + live region
+    LaunchTable               Semantic <table> with <caption>, <th scope="col">
+    LaunchCards               <ul> of <article> cards for mobile
+    LaunchDate                <time> with precision-aware text
+    PatchImage                <img loading="lazy"> with onError → placeholder, sized to avoid layout shift
+    ExpandableText            Details clamped to 3 lines + Show more / Show less (A2)
+    StatusMessage             Loading (role=status) / error (role=alert) / empty, optional Retry
+    LoadMore                  'button' mode (pages 1–10) or 'scroll' mode: sentinel + useInfiniteScroll
+  components/fallbacks.ts     Missing-value text shared by table and cards
+  components/rowRendering.test.tsx  Re-render count test across LaunchTable and LaunchCards
 test/
   setup.ts                    jest-dom matchers, cache reset, IO + matchMedia mocks
   fixtures.ts                 Typed fixture loaders
@@ -277,3 +291,7 @@ auto-load from 11, end of list, filter switch mid-request, offline (DevTools) re
 - Pages are requested only when needed (no prefetching), so no request is spent on a page nobody sees.
 - "Show more" appears only when details are actually cut off, measured from the real layout (A2).
 - Cards below 768px (A3), so no phone ever gets a sideways-scrolling table.
+- The rocket filter lives in the URL (A5) via `history.replaceState`, with no router library: filter changes
+  add no history entries, and a shared link selects the rocket before the first launches request.
+- Persistence is opt-in (A4) and lives in `QueryCache`, so the hooks and components are unchanged; only launch
+  pages are saved (the rocket list is small and changes rarely).

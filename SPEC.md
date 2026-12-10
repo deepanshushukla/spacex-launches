@@ -24,6 +24,16 @@ Changes agreed after the original spec. Affected lines are marked with the amend
 - **A3 — Breakpoints.** Mobile (card layout) is below 768px wide, so phones use cards
   in portrait and landscape. Tablet is 768–1023px and desktop 1024px and up, both
   using the table.
+- **A4 — Optional persistent launch cache.** With `VITE_PERSIST_LAUNCH_CACHE=true`, loaded
+  launch pages are also saved to `localStorage` and restored when the app loads, so a
+  reload shows them at once (cache-and-network still refreshes them). Off by default,
+  which keeps the session-only cache below. Saved data is validated on load; storage
+  errors (full, blocked) fall back to the in-memory cache. The rocket list is not saved.
+- **A5 — Rocket filter in the URL.** The selected rocket is kept in the address as
+  `?rocket=<name>` (removed for All Rockets), so a filtered view can be shared or
+  reloaded. Opening such a link selects that rocket and loads its launches. A link naming
+  an unknown rocket falls back to All Rockets once the rocket list has loaded. Changing
+  the filter does not add browser-history entries.
 
 ## 1. API Integration
 
@@ -61,6 +71,7 @@ Use the rocket configuration name as the filter parameter:
 `rocket__configuration__name=<selected rocket name>`
 
 Provide an `All Rockets` option.
+**[A5]** Keep the selected rocket in the URL (`?rocket=<name>`) and restore it from a shared link.
 
 When the selected rocket changes:
 - Reset the currently displayed launch records.
@@ -136,6 +147,7 @@ Expected behaviour:
 Cache keys must include all relevant query parameters, including the selected rocket and pagination URL.
 
 The cache should be shared across component instances for the lifetime of the application session.
+**[A4]** Optionally, launch pages can also persist across sessions in `localStorage` (off by default).
 
 ## 6. Error and Loading States
 
