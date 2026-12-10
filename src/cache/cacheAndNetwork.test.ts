@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
 import { createDeferred } from '../../test/deferred'
-import { buildFirstBatchUrl } from '../api/launches'
+import { buildFirstPageUrl } from '../api/launches'
 import { cacheAndNetwork } from './cacheAndNetwork'
 import { cacheKeyFromUrl } from './cacheKey'
 import { QueryCache } from './queryCache'
@@ -127,8 +127,8 @@ describe('cacheAndNetwork', () => {
 
   it('different rocket filters create different cache entries', async () => {
     const cache = new QueryCache<string>()
-    const falcon9 = cacheKeyFromUrl(buildFirstBatchUrl('Falcon 9'))
-    const starship = cacheKeyFromUrl(buildFirstBatchUrl('Starship'))
+    const falcon9 = cacheKeyFromUrl(buildFirstPageUrl('Falcon 9'))
+    const starship = cacheKeyFromUrl(buildFirstPageUrl('Starship'))
 
     cacheAndNetwork(cache, falcon9, async () => 'falcon-9 launches', callbacks())
     cacheAndNetwork(cache, starship, async () => 'starship launches', callbacks())
@@ -139,8 +139,8 @@ describe('cacheAndNetwork', () => {
 
   it('different pagination URLs create different cache entries', async () => {
     const cache = new QueryCache<string>()
-    const batch1 = cacheKeyFromUrl(buildFirstBatchUrl(null))
-    const batch2 = cacheKeyFromUrl(`${buildFirstBatchUrl(null)}&offset=30`)
+    const batch1 = cacheKeyFromUrl(buildFirstPageUrl(null))
+    const batch2 = cacheKeyFromUrl(`${buildFirstPageUrl(null)}&offset=30`)
 
     cacheAndNetwork(cache, batch1, async () => 'batch 1', callbacks())
     cacheAndNetwork(cache, batch2, async () => 'batch 2', callbacks())

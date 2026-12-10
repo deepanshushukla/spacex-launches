@@ -10,7 +10,7 @@ import { LoadMoreButton } from './LoadMoreButton'
 import { StatusMessage } from './StatusMessage'
 
 // Must match the mobile breakpoint in App.css.
-const MOBILE_QUERY = '(max-width: 639px)'
+const MOBILE_QUERY = '(max-width: 767px)'
 
 interface LaunchListProps {
   rocket: string | null // null = All Rockets
@@ -25,7 +25,7 @@ export function LaunchList({ rocket }: LaunchListProps) {
   const isInfinite = list.pageCount >= MANUAL_PAGE_LIMIT
   const canLoadMore = list.hasMore && list.error === null
   const sentinelRef = useInfiniteScroll<HTMLDivElement>({
-    // Off while a batch is loading: no duplicate requests, and turning it back
+    // Off while a page is loading: no duplicate requests, and turning it back
     // on re-checks whether the sentinel is still visible.
     enabled: isInfinite && canLoadMore && !list.isLoadingMore,
     onReachEnd: list.loadMore,

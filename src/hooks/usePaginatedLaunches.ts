@@ -1,65 +1,53 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type Dispatch } from 'react'
-import { buildFirstBatchUrl, fetchLaunchBatch, type LaunchBatch } from '../api/launches'
+import { buildFirstPageUrl, fetchLaunchPage, type LaunchPage } from '../api/launches'
 import { cacheAndNetwork } from '../cache/cacheAndNetwork'
 import { cacheKeyFromUrl } from '../cache/cacheKey'
-import { launchBatchCache } from '../cache/sharedCache'
-import { PAGE_SIZE } from '../config'
+import { launchPageCache } from '../cache/sharedCache'
 import type { Launch } from '../domain/launch'
 
-// Two sizes are in play (SPEC amendment A1):
-//   - a batch is one API response (30 launches), fetched and cached by URL;
-//   - a page is the 3 launches revealed by one "Load more".
-// The user only ever sees pages. A batch is requested when a page needs
-// launches beyond the batches already loaded.
+// One page = one API response of 3 launches (SPEC §3). Page 1 is requested on
+// mount; each loadMore() requests the API's `next` URL for the following page.
 
-interface LoadedBatch extends LaunchBatch {
+interface LoadedPage extends LaunchPage {
   url: string
 }
 
 interface State {
-  batches: LoadedBatch[] // in API order: index 0 is the first batch for this filter
-  visibleCount: number // how many launches the user has revealed
-  pendingUrl: string | null // batch the user is waiting for, with nothing cached
-  failedUrl: string | null // batch whose request failed, with nothing cached
+  pages: LoadedPage[] // in order: index 0 is page 1 for this filter
+  pendingUrl: string | null // page the user is waiting for, with nothing cached
+  failedUrl: string | null // page whose request failed, with nothing cached
   error: unknown // the failure for failedUrl; null when there is none
-  refreshFailed: boolean // a background refresh of an already-shown batch failed
+  refreshFailed: boolean // a background refresh of an already-shown page failed
 }
 
 type Action =
-  | { type: 'batchLoaded'; index: number; url: string; batch: LaunchBatch }
-  | { type: 'batchFailed'; index: number; url: string; error: unknown }
-  | { type: 'showMore'; fetchUrl: string | null }
-  | { type: 'retry' }
+  | { type: 'pageLoaded'; index: number; url: string; page: LaunchPage }
+  | { type: 'pageFailed'; index: number; url: string; error: unknown }
+  | { type: 'requested'; url: string }
 
 function reducer(state: State, action: Action): State {
   switch (action.type) {
-    case 'batchLoaded': {
-      // Cached data and its refresh both land here; a refresh replaces the batch in place.
-      const batches = [...state.batches]
-      batches[action.index] = { url: action.url, ...action.batch }
-      return { ...state, batches, pendingUrl: state.pendingUrl === action.url ? null : state.pendingUrl }
+    case 'pageLoaded': {
+      // Cached data and its refresh both land here; a refresh replaces the page in place.
+      const pages = [...state.pages]
+      pages[action.index] = { url: action.url, ...action.page }
+      return { ...state, pages, pendingUrl: state.pendingUrl === action.url ? null : state.pendingUrl }
     }
-    case 'batchFailed':
+    case 'pageFailed':
       // Rows already shown stay; only remember that the refresh failed (SPEC §6).
-      if (state.batches[action.index]) return { ...state, refreshFailed: true }
+      if (state.pages[action.index]) return { ...state, refreshFailed: true }
       return { ...state, pendingUrl: null, failedUrl: action.url, error: action.error }
-    case 'showMore':
-      return {
-        ...state,
-        visibleCount: state.visibleCount + PAGE_SIZE,
-        pendingUrl: action.fetchUrl ?? state.pendingUrl,
-      }
-    case 'retry':
-      return { ...state, pendingUrl: state.failedUrl, failedUrl: null, error: null }
+    case 'requested':
+      // A page was asked for (Load More, scroll, or Retry): clear any earlier failure.
+      return { ...state, pendingUrl: action.url, failedUrl: null, error: null }
   }
 }
 
-// Reads the cache so a cached first batch is on screen in the very first render.
+// Reads the cache so a cached page 1 is on screen in the very first render.
 function createInitialState(firstUrl: string): State {
-  const cached = launchBatchCache.peek(cacheKeyFromUrl(firstUrl))
+  const cached = launchPageCache.peek(cacheKeyFromUrl(firstUrl))
   return {
-    batches: cached ? [{ url: firstUrl, ...cached }] : [],
-    visibleCount: PAGE_SIZE,
+    pages: cached ? [{ url: firstUrl, ...cached }] : [],
     pendingUrl: cached ? null : firstUrl,
     failedUrl: null,
     error: null,
@@ -67,23 +55,24 @@ function createInitialState(firstUrl: string): State {
   }
 }
 
-// URL → unsubscribe, for every batch this list has requested.
+// URL → unsubscribe, for every page this list has requested.
 type Subscriptions = Map<string, () => void>
 
-// Starts cache-and-network for one batch. A URL that is already subscribed is
+// Starts cache-and-network for one page. A URL that is already subscribed is
 // skipped, so double clicks or repeated triggers never send a duplicate request.
-function requestBatch(subscriptions: Subscriptions, dispatch: Dispatch<Action>, url: string, index: number) {
+function requestPage(subscriptions: Subscriptions, dispatch: Dispatch<Action>, url: string, index: number) {
   if (subscriptions.has(url)) return
-  const unsubscribe = cacheAndNetwork(launchBatchCache, cacheKeyFromUrl(url), () => fetchLaunchBatch(url), {
-    onData: (batch) => dispatch({ type: 'batchLoaded', index, url, batch }),
+  const unsubscribe = cacheAndNetwork(launchPageCache, cacheKeyFromUrl(url), () => fetchLaunchPage(url), {
+    onData: (page) => dispatch({ type: 'pageLoaded', index, url, page }),
     onError: (error) => {
       subscriptions.delete(url) // allow Retry to request it again
-      dispatch({ type: 'batchFailed', index, url, error })
+      dispatch({ type: 'pageFailed', index, url, error })
     },
   })
   subscriptions.set(url, unsubscribe)
 }
 
+// Launches can repeat across pages when the API's data shifts between requests.
 function dedupeById(launches: Launch[]): Launch[] {
   const seen = new Set<string>()
   return launches.filter((launch) => {
@@ -94,8 +83,8 @@ function dedupeById(launches: Launch[]): Launch[] {
 }
 
 export interface PaginatedLaunches {
-  launches: Launch[] // the revealed launches, without duplicates
-  pageCount: number // pages revealed so far (1 after the first load)
+  launches: Launch[] // every loaded launch, without duplicates
+  pageCount: number // pages loaded so far
   hasMore: boolean
   isInitialLoading: boolean
   isLoadingMore: boolean
@@ -106,55 +95,48 @@ export interface PaginatedLaunches {
   retry: () => void
 }
 
-// Launches for one rocket filter, revealed a page at a time.
+// Launches for one rocket filter, loaded a page at a time.
 // The filter is fixed for the lifetime of the component: to change it, the
 // parent remounts the list (App renders <LaunchList key={rocket} />). Remounting
 // resets records and pagination (SPEC §1) and unsubscribes the old filter's
 // requests, so a late response can never overwrite the new filter's results.
 export function usePaginatedLaunches(rocket: string | null): PaginatedLaunches {
-  const [firstUrl] = useState(() => buildFirstBatchUrl(rocket))
+  const [firstUrl] = useState(() => buildFirstPageUrl(rocket))
   const [state, dispatch] = useReducer(reducer, firstUrl, createInitialState)
   const subscriptions = useRef<Subscriptions>(new Map())
 
   useEffect(() => {
     const active = subscriptions.current
-    requestBatch(active, dispatch, firstUrl, 0)
+    requestPage(active, dispatch, firstUrl, 0)
     return () => {
       active.forEach((unsubscribe) => unsubscribe())
       active.clear()
     }
   }, [firstUrl])
 
-  const allLaunches = useMemo(
-    () => dedupeById(state.batches.flatMap((batch) => batch.launches)),
-    [state.batches],
-  )
-  const launches = useMemo(() => allLaunches.slice(0, state.visibleCount), [allLaunches, state.visibleCount])
-  const nextUrl = state.batches.at(-1)?.next ?? null
-  const hasMore = state.visibleCount < allLaunches.length || nextUrl !== null
+  const launches = useMemo(() => dedupeById(state.pages.flatMap((page) => page.launches)), [state.pages])
+  const nextUrl = state.pages.at(-1)?.next ?? null
 
   function loadMore() {
-    if (state.pendingUrl !== null || state.failedUrl !== null || !hasMore) return
-    const needsNextBatch = state.visibleCount + PAGE_SIZE > allLaunches.length
-    const fetchUrl = needsNextBatch ? nextUrl : null
-    // Dispatch first: if the batch is cached, requestBatch delivers it synchronously.
-    dispatch({ type: 'showMore', fetchUrl })
-    if (fetchUrl !== null) requestBatch(subscriptions.current, dispatch, fetchUrl, state.batches.length)
+    if (state.pendingUrl !== null || state.failedUrl !== null || nextUrl === null) return
+    // Dispatch first: if the page is cached, requestPage delivers it synchronously.
+    dispatch({ type: 'requested', url: nextUrl })
+    requestPage(subscriptions.current, dispatch, nextUrl, state.pages.length)
   }
 
   function retry() {
     if (state.failedUrl === null) return
-    dispatch({ type: 'retry' })
-    requestBatch(subscriptions.current, dispatch, state.failedUrl, state.batches.length)
+    dispatch({ type: 'requested', url: state.failedUrl })
+    requestPage(subscriptions.current, dispatch, state.failedUrl, state.pages.length)
   }
 
   return {
     launches,
-    pageCount: Math.ceil(state.visibleCount / PAGE_SIZE),
-    hasMore,
-    isInitialLoading: state.pendingUrl !== null && state.batches.length === 0,
-    isLoadingMore: state.pendingUrl !== null && state.batches.length > 0,
-    isEmpty: state.batches.length > 0 && allLaunches.length === 0,
+    pageCount: state.pages.length,
+    hasMore: nextUrl !== null,
+    isInitialLoading: state.pendingUrl !== null && state.pages.length === 0,
+    isLoadingMore: state.pendingUrl !== null && state.pages.length > 0,
+    isEmpty: state.pages.length > 0 && launches.length === 0,
     error: state.failedUrl !== null ? state.error : null,
     refreshFailed: state.refreshFailed,
     loadMore,

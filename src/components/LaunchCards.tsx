@@ -1,5 +1,6 @@
 import { memo } from 'react'
 import type { Launch } from '../domain/launch'
+import { ExpandableText } from './ExpandableText'
 import { FALLBACK } from './fallbacks'
 import { LaunchDate } from './LaunchDate'
 import { PatchImage } from './PatchImage'
@@ -43,7 +44,11 @@ const LaunchCard = memo(function LaunchCard({ launch }: { launch: Launch }) {
             </dd>
           </div>
         </dl>
-        <p className="details">{launch.details ?? <span className="muted">{FALLBACK.details}</span>}</p>
+        {launch.details === null ? (
+          <p className="details muted">{FALLBACK.details}</p>
+        ) : (
+          <ExpandableText text={launch.details} label={launch.missionName ?? FALLBACK.missionName} />
+        )}
       </div>
     </article>
   )

@@ -7,6 +7,41 @@ function fixture(name: string): string {
   return readFileSync(new URL(`../fixtures/${name}.json`, import.meta.url), 'utf8')
 }
 
+function fixtureResults(name: string): unknown[] {
+  const parsed: unknown = JSON.parse(fixture(name))
+  if (typeof parsed === 'object' && parsed !== null && 'results' in parsed && Array.isArray(parsed.results)) {
+    return parsed.results
+  }
+  throw new Error(`fixture ${name} has no results`)
+}
+
+// Launches the fake API holds, per rocket filter (null = All Rockets: 60 launches).
+const LAUNCHES = new Map<string | null, unknown[]>([
+  [null, [...fixtureResults('launches-spacex-p1'), ...fixtureResults('launches-spacex-p2')]],
+  ['Falcon Heavy', fixtureResults('launches-falcon-heavy')],
+  ['Starship', fixtureResults('launches-starship')],
+])
+
+// One page for the request, honouring limit/offset and returning a `next` URL
+// (lldev host, API parameter order) until the launches run out, like the real API.
+function launchesPage(url: URL): string | undefined {
+  const rocket = url.searchParams.get('rocket__configuration__name')
+  const launches = LAUNCHES.get(rocket)
+  if (!launches) return undefined
+  const limit = Number(url.searchParams.get('limit') ?? '10')
+  const offset = Number(url.searchParams.get('offset') ?? '0')
+  let next: string | null = null
+  if (offset + limit < launches.length) {
+    const nextUrl = new URL('https://lldev.thespacedevs.com/2.3.0/launches/')
+    nextUrl.searchParams.set('limit', String(limit))
+    nextUrl.searchParams.set('offset', String(offset + limit))
+    nextUrl.searchParams.set('rocket__configuration__manufacturer__name', 'SpaceX')
+    if (rocket !== null) nextUrl.searchParams.set('rocket__configuration__name', rocket)
+    next = nextUrl.toString()
+  }
+  return JSON.stringify({ count: launches.length, next, previous: null, results: launches.slice(offset, offset + limit) })
+}
+
 // A small image for every thumbnail URL, except ones containing "invalid", which fail.
 const PATCH_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#3b82f6"/></svg>'
@@ -33,19 +68,8 @@ async function mockApi(page: Page, override?: Override): Promise<FakeApi> {
         return route.fulfill({ contentType: 'application/json', body: fixture('launcher-configurations-spacex') })
       }
       if (url.pathname.endsWith('/launches/')) {
-        const rocket = url.searchParams.get('rocket__configuration__name')
-        const offset = url.searchParams.get('offset')
-        const name =
-          rocket === null && offset === null
-            ? 'launches-spacex-p1'
-            : rocket === null && offset === '30'
-              ? 'launches-spacex-p2'
-              : rocket === 'Falcon Heavy'
-                ? 'launches-falcon-heavy'
-                : rocket === 'Starship'
-                  ? 'launches-starship'
-                  : null
-        if (name) return route.fulfill({ contentType: 'application/json', body: fixture(name) })
+        const body = launchesPage(url)
+        if (body) return route.fulfill({ contentType: 'application/json', body })
       }
       if (/\.(jpe?g|png|webp)$/i.test(url.pathname) && !url.hostname.includes('invalid')) {
         return route.fulfill({ contentType: 'image/svg+xml', body: PATCH_SVG })
@@ -95,14 +119,14 @@ test.describe('desktop (1280 × 900)', () => {
 
     await loadPages2To10(page)
     await expect(page.getByRole('button', { name: 'Load more' })).toHaveCount(0)
-    expect(api.launchRequests).toHaveLength(1)
+    expect(api.launchRequests).toHaveLength(10) // one request per page of 3
 
     // Page 11: scrolling to the bottom triggers the IntersectionObserver.
+    // (If the sentinel is still within the preload margin afterwards, page 12 may
+    // follow at once; that is intended, so only page 11 is asserted exactly.)
     await page.mouse.wheel(0, 20_000)
-    await expect(missions(page)).toHaveCount(33)
     await expect(missions(page).nth(30)).toHaveText('Starlink Group 17-26')
-    expect(api.launchRequests).toHaveLength(2)
-    expect(api.launchRequests[1]?.searchParams.get('offset')).toBe('30')
+    expect(api.launchRequests[10]?.searchParams.get('offset')).toBe('30')
 
     // Changing the filter resets to page 1 of that rocket, with Load More back.
     await page.getByRole('combobox', { name: 'Rocket' }).selectOption('Falcon Heavy')
@@ -140,6 +164,31 @@ test.describe('desktop (1280 × 900)', () => {
     await expect(missions(page).nth(6)).toBeFocused()
   })
 
+  test('long details are clamped with Show more / Show less; short details have no toggle', async ({ page }) => {
+    await mockApi(page)
+    await page.goto('/')
+    await expect(missions(page)).toHaveCount(3)
+    // NROL-77's description is one short sentence: nothing is cut off.
+    await expect(page.getByRole('button', { name: 'Show more details for NROL-77' })).toHaveCount(0)
+
+    await page.getByRole('combobox', { name: 'Rocket' }).selectOption('Starship')
+    const row = page.getByRole('row', { name: /Flight 12/ })
+    const details = row.locator('.details')
+    const showMore = row.getByRole('button', { name: 'Show more details for Flight 12' })
+    await expect(showMore).toHaveAttribute('aria-expanded', 'false')
+    const clampedHeight = await details.evaluate((el) => el.clientHeight)
+
+    await showMore.click()
+    const showLess = row.getByRole('button', { name: 'Show less details for Flight 12' })
+    await expect(showLess).toHaveAttribute('aria-expanded', 'true')
+    const expandedHeight = await details.evaluate((el) => el.clientHeight)
+    expect(expandedHeight).toBeGreaterThan(clampedHeight * 2)
+
+    await showLess.click()
+    await expect(showMore).toBeVisible()
+    expect(await details.evaluate((el) => el.clientHeight)).toBe(clampedHeight)
+  })
+
   test('a broken patch image falls back to the placeholder', async ({ page }) => {
     // Point the first launch's thumbnail at a URL the fake API refuses.
     const p1 = JSON.parse(fixture('launches-spacex-p1')) as { results: { image: { thumbnail_url: string } }[] }
@@ -148,7 +197,7 @@ test.describe('desktop (1280 × 900)', () => {
     first.image.thumbnail_url = 'https://images.invalid/broken.jpg'
     await mockApi(page, (url) =>
       url.pathname.endsWith('/launches/') && !url.searchParams.has('offset') && !url.searchParams.has('rocket__configuration__name')
-        ? { status: 200, body: JSON.stringify(p1) }
+        ? { status: 200, body: JSON.stringify({ ...p1, next: null, results: p1.results.slice(0, 3) }) }
         : undefined,
     )
     await page.goto('/')
@@ -177,16 +226,16 @@ test.describe('desktop (1280 × 900)', () => {
   })
 })
 
-test.describe('tablet (700 × 900)', () => {
-  test.use({ viewport: { width: 700, height: 900 } })
+test.describe('tablet (768 × 1024)', () => {
+  test.use({ viewport: { width: 768, height: 1024 } })
 
-  test('table scrolls sideways inside its own region, not the page', async ({ page }) => {
+  test('table fits: neither the page nor the table scrolls sideways', async ({ page }) => {
     await mockApi(page)
     await page.goto('/')
     await expect(missions(page)).toHaveCount(3)
 
     const region = page.getByRole('region', { name: 'SpaceX launches' })
-    expect(await region.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
+    expect(await region.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(false)
     expect(await pageScrollsSideways(page)).toBe(false)
   })
 })
@@ -204,8 +253,8 @@ test.describe('mobile (375 × 800)', () => {
 
     await loadPages2To10(page)
     await page.mouse.wheel(0, 40_000)
-    await expect(missions(page)).toHaveCount(33)
-    expect(api.launchRequests).toHaveLength(2)
+    await expect(missions(page).nth(30)).toHaveText('Starlink Group 17-26')
+    expect(api.launchRequests[10]?.searchParams.get('offset')).toBe('30')
 
     await page.getByRole('combobox', { name: 'Rocket' }).selectOption('Starship')
     await expect(missions(page)).toHaveText(['Flight 12', 'Flight 13', 'Starlink Group 31-1 (Starship Flight 14)'])

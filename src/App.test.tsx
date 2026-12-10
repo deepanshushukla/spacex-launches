@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, type Mock } from 'vitest'
 import { createDeferred } from '../test/deferred'
@@ -73,7 +73,7 @@ describe('App rocket filtering', () => {
     const fetchMock = stubApi()
     await renderAppWithRockets()
     await user.click(screen.getByRole('button', { name: 'Load more' }))
-    expect(shownMissions()).toHaveLength(6)
+    await waitFor(() => expect(shownMissions()).toHaveLength(6))
 
     await user.selectOptions(screen.getByRole('combobox', { name: 'Rocket' }), 'Falcon Heavy')
     await screen.findByText('ViaSat-3 F3 (ViaSat-3 Asia-Pacific)')
@@ -111,9 +111,9 @@ describe('App rocket filtering', () => {
     const fetchMock = stubApi()
     fetchMock.mockImplementation(async (input) => {
       const url = new URL(requestUrl(input))
-      const isAllRocketsBatch1 =
+      const isAllRocketsPage1 =
         url.pathname.endsWith('/launches/') && !url.searchParams.has('rocket__configuration__name')
-      return isAllRocketsBatch1 ? slowAll.promise : fixtureApi(url)
+      return isAllRocketsPage1 ? slowAll.promise : fixtureApi(url)
     })
     render(<App />)
     await screen.findByRole('option', { name: 'Starship' })
@@ -134,6 +134,7 @@ describe('App infinite scrolling and filters', () => {
     await renderAppWithRockets()
     for (let page = 2; page <= 10; page++) {
       await user.click(screen.getByRole('button', { name: 'Load more' }))
+      await waitFor(() => expect(shownMissions()).toHaveLength(page * 3))
     }
     scrollSentinelIntoView()
     await screen.findByText('Starlink Group 17-26') // page 11 is showing

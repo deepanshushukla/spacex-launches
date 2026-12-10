@@ -6,10 +6,7 @@ if (!baseUrl) {
 
 export const API_BASE_URL: string = baseUrl
 
-// SPEC amendment A1: one API request returns 30 launches (the UI shows them 3 at a time).
-export const API_BATCH_SIZE = 30
-
-// Launches revealed per "Load more" (one UI page).
+// Launches per API request, which is also one page on screen (SPEC §3: exactly 3).
 export const PAGE_SIZE = 3
 
 // Pages 1–10 load with the Load More button; from page 11, infinite scrolling (SPEC §3).

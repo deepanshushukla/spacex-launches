@@ -1,5 +1,6 @@
 import { memo, useId } from 'react'
 import type { Launch } from '../domain/launch'
+import { ExpandableText } from './ExpandableText'
 import { FALLBACK } from './fallbacks'
 import { LaunchDate } from './LaunchDate'
 import { PatchImage } from './PatchImage'
@@ -54,7 +55,11 @@ const LaunchRow = memo(function LaunchRow({ launch }: { launch: Launch }) {
         <LaunchDate net={launch.net} precision={launch.netPrecision} />
       </td>
       <td>
-        <p className="details">{launch.details ?? <span className="muted">{FALLBACK.details}</span>}</p>
+        {launch.details === null ? (
+          <p className="details muted">{FALLBACK.details}</p>
+        ) : (
+          <ExpandableText text={launch.details} label={launch.missionName ?? FALLBACK.missionName} />
+        )}
       </td>
       <td>
         <PatchImage url={launch.thumbnailUrl} missionName={launch.missionName} />
